@@ -1,34 +1,76 @@
 # ELYSIUM
 
-*A short, cinematic pixel-art story about a shared sky.*
+*Sovereignty in a shared sky. A grand-strategy, multiplayer pixel-art game.*
 
 > **How can we keep space peaceful when countries depend on it for military and national security?**
 
-Humanity has spread across the solar system, and every world depends on the **Lattice**, a web of satellites that guides ships, warns of storms and carries every voice. It was built to keep everyone safe. Anything that can keep you safe can also be aimed.
+Five powers share one solar system and one web of satellites, the **Lattice**, which guides every ship and carries every voice. It was built to keep everyone safe. Anything that can keep you safe can also be aimed.
 
-You are the new **Warden of the Lattice**. You make four decisions. Then the game jumps **a thousand years** into the future to show you what they became.
-
-- About **5 minutes**, single-player, best with sound
-- **4** decisions with no "right" answer, one of them on a 9-second clock
-- **7** possible futures, none of them simply good or bad
-- Civilizations that react to the *kind* of leader you are and remember what you did
-- Every pixel and every sound is generated in code. There are no image or audio files.
+You lead one of those powers through one decade. Then the game jumps **a thousand years** ahead to show what everyone did with it.
 
 **Play:** https://space-game-swart-kappa.vercel.app
 
+- **2–5 players online** (room codes, no accounts), or **solo vs 4 AI powers**
+- **Grand strategy:** credits, influence, fleets, trust, pacts, sabotage, strikes, and a global tension meter
+- **Interactive story:** four crises where everyone answers *in secret* and the outcome depends on what *everyone* chose
+- **8 possible futures**, a sovereignty scoreboard, and each power's legacy written by history
+- About **6 minutes** per game. Every pixel and sound is generated in code.
+
 ![Title](docs/screenshots/title.png)
+![Choose a power](docs/screenshots/factions.png)
+![Command phase](docs/screenshots/command.png)
+![Multiplayer, with quick-chat diplomacy](docs/screenshots/multiplayer.png)
 ![An unknown fleet at Europa](docs/screenshots/europa.png)
-![The system reacts](docs/screenshots/news.png)
-![Mire, home of the Mirrow](docs/screenshots/mire.png)
-![The council chamber](docs/screenshots/council.png)
-![Nine seconds](docs/screenshots/crisis.png)
-![How they remember you](docs/screenshots/chronicle.png)
+![Mire](docs/screenshots/mire.png)
+![Twelve seconds](docs/screenshots/launch.png)
+![Year 3300](docs/screenshots/ending.png)
+
+---
+
+## How a game works
+
+```
+INTRO ─▶ CRISIS 1 ─▶ COMMAND ─▶ CRISIS 2 ─▶ COMMAND ─▶ CRISIS 3 ─▶ COMMAND ─▶ CRISIS 4 ─▶ +1000 YEARS
+```
+
+| Phase | What you do |
+| --- | --- |
+| **Crisis** | A shared dilemma: an unknown fleet, the Lattice's targeting keys, Mire's ocean, a missile launch. Everyone picks an answer in secret. Then *The System Answered* reveals every power's choice, and each power's media reports it its own way. |
+| **Command** | Give **two orders**, then turn the **TRANSMIT** knob. Everyone's orders resolve at the same time. |
+| **+1000 years** | The shared future (who holds the sky, what happened to Mire, the Foundry, Luna, the Sela), the ending, the sovereignty scoreboard and each power's legacy. |
+
+**Orders**
+
+| Order | Cost | Effect |
+| --- | --- | --- |
+| EXPAND | 1₵ | +2 influence on a world you can reach |
+| FORTIFY | 2₵ | Station a fleet. Counts double, but raises tension and worries neighbours. |
+| TRADE | free | Credits for both sides, and more if they trade back |
+| PACT | free | Non-aggression, but only if they offer one back the same turn |
+| SABOTAGE | 2₵ | Erode everyone else's influence on a world. Secret, unless the sky can see you. |
+| STRIKE | 3₵ | Destroy every other fleet on a world. It scars the world permanently and raises tension by 3. |
+
+A world belongs to whoever has the most influence plus fleets there (fleets count double). Controlled worlds pay credits every round. **At tension 10, somebody fires whether they meant to or not.**
+
+## The powers
+
+![The cast](docs/screenshots/cast.png)
+
+| Power | Species | Leader |
+|---|---|---|
+| **The Concord** | Humans | Director Ines Varga |
+| **The Mirrow** | Amphibian choir-folk | Oru, Elder of the Shallows |
+| **Vanta** | Augmented humans, surveillance state | Admiral Halloran |
+| **Halcyon Extraction** | The Aurel (gold-crested) | Chairman Quill |
+| **The Drift** | Gas-giant medusae | Lumen-of-Many |
+
+KITE, the Lattice's caretaker AI, narrates. The Sela, moth-winged refugees, are the strangers who arrive in the first crisis.
 
 ---
 
 ## Running it locally
 
-You need **[Node.js](https://nodejs.org/) 18+**.
+You need **Node.js 18+**.
 
 ```bash
 git clone https://github.com/Emmalee06/space-game.git
@@ -37,56 +79,45 @@ npm install
 npm run dev
 ```
 
-Then open the URL it prints (usually http://localhost:5173).
+Then open http://localhost:5173.
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` | Type-check and build into `dist/` |
-| `npm run preview` | Serve the production build |
-| `npm test` | Play **every** path through the story (320 of them) and check all 7 endings are reachable |
+| `npm test` | Rules tests: hundreds of full games, determinism, and reachability of every ending |
+| `npm run relay:local` | Start a local multiplayer relay on `ws://localhost:8899` |
+| `npm run test:mp` | Three browser players play a full online game against the local relay (needs `dev` and `relay:local` running) |
 
-**Dev tools:** add `?gallery` to the URL to see every planet, portrait and ship. Add `?scene=bridge` (or `galaxy`, `orbit`, `europa`, `council`, `mire`, `mire:drained`, `world:foundry`, `future`, `jump`, `bridge:alert`) to preview a single scene.
+**Testing multiplayer yourself:**
+- Open several windows with `?broker=ws://localhost:8899` while `npm run relay:local` is running.
+- Or, with no relay at all, use `?net=local` to play between tabs of the same browser.
 
-**Controls:** click/tap or Space/Enter to advance. Use the arrow keys or 1–4 to choose. Use the ♪ button to mute.
+**Dev tools:** `?gallery` shows every portrait. `?scene=map` (or `galaxy`, `europa`, `orbit`, `mire`, `mire:drained`, `launch`, `future`, `jump`) previews a single scene.
 
 ## Deploying
 
-The project is set up for Vercel (`vercel.json`, Vite preset). It's currently deployed manually:
+The project is set up for Vercel:
 
 ```bash
 npx vercel deploy --prod
 ```
 
-## The cast
+Multiplayer needs no server of our own: players connect through public MQTT relays over secure WebSockets (see [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
 
-| | |
-|---|---|
-| **KITE** | Your adjutant. An old cargo-navigation drone. Slightly too honest. |
-| **Oru of the Mirrow** | Elder of an amphibian choir-democracy from the swamp world Mire. Patient, ancient, easy to exploit. |
-| **Admiral Halloran** | Vanta, a neon surveillance state that believes peace is superiority nobody dares test. Nobody has seen the face under the helm. |
-| **Quill** | Chair of Halcyon Extraction, a corporation that owns a moon. Not evil, exactly. Just very good at invoices. |
-
-## How it's built
-
-Vite + TypeScript, with no engine and no framework. Everything is drawn into a 320×180 canvas and scaled up with crisp integer scaling. The UI is a DOM overlay on the same pixel grid.
+## Project layout
 
 ```
 src/
-  engine/   stage (canvas, scaling, transitions, post-fx), paint (pixel primitives,
-            dithering), noise, tween, audio (procedural WebAudio music + sfx)
-  art/      palette, sky (nebulae, stars, galaxy), planets (procedural, rotating,
-            with future "states"), ships, characters (portraits), fx,
-            scenes/ (space, interiors, mire)
-  story/    PURE game logic, no DOM: types, civs (AI civilizations), script
-            (the writing), engine (decisions), endings (the thousand-year future),
-            narrator (the seam for AI-generated storytelling)
-  ui/       director (runs scenes and pacing), ui (dialogue, choices, news),
-            title
-  dev/      ?gallery and ?scene= previews
-tests/      exhaustive story tests
+  game/     the rules: pure, deterministic, host-authoritative (no DOM)
+            types, factions, map, orders, events (the four crises), ai, game (phases), future (endings, scores)
+  net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state sync, chat)
+  art/      procedural pixel art: palette, sky, planets, ships, characters, frame (the console bezel),
+            scenes/ (map, space events, Mire)
+  engine/   stage (canvas, scaling, transitions), paint (pixel primitives), audio (procedural WebAudio), tween, noise
+  ui/       app (title, lobby), hud (console panels, buttons, dialogue), gameView (phase presentation)
+tests/      rules tests
+scripts/    local relay + multiplayer end-to-end test
 ```
 
-See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together, **[docs/AI.md](docs/AI.md)** for the AI systems, **[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)** for the planned multiplayer mode, and **[docs/ROADMAP.md](docs/ROADMAP.md)** for what's next.
-
-The earlier turn-based strategy prototype (v0.1) lives in this repo's git history at commit `8aae622`.
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) · [docs/AI.md](docs/AI.md) · [docs/ROADMAP.md](docs/ROADMAP.md)

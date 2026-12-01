@@ -35,6 +35,9 @@ export const R = {
   alert: ['#1e0610', '#3a0a1a', '#5a0f26', '#a01832', '#e02a44', '#ff6a7a'],
   salt: ['#3a3640', '#6a6470', '#9a94a0', '#c8c0c8', '#ece6ea', '#ffffff'],
   ash: ['#0e0a10', '#1e1418', '#3a2228', '#5a3034', '#8a4038', '#c86a40'],
+  /** The station reference: navy space, blue-violet clouds, lavender rims. */
+  deep: ['#0b0f22', '#141a38', '#1f2650', '#2e3470', '#4a4a8e', '#6a5aa8', '#8e74c0', '#b896d8', '#e0ccf2'],
+  haze: ['#2a1810', '#5a3418', '#9a6028', '#d0943a', '#f0c070', '#fff0c8'],
 } as const;
 
 export type Ramp = readonly string[];

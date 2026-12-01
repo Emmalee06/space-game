@@ -1,32 +1,39 @@
-# Multiplayer (concept, not built yet)
+# Multiplayer
 
-Single-player is the main game. This is the plan for an **optional** 3–5 player mode that doesn't touch it.
+## How it works
 
-## The idea
+```
+ Guest ──up: actions──▶ ┌─────────┐ ──state (retained)──▶ every player
+ Guest ──up: actions──▶ │  RELAY  │ ──lobby (retained)──▶ every player
+ Host  ◀────────────────│ (MQTT)  │ ◀─chat───────────────▶ every player
+   │                    └─────────┘
+   └─ runs src/game (the rules) and broadcasts state
+```
 
-Each player is one civilization: **the Concord, the Mirrow, Vanta, Halcyon**, plus an optional fifth seat that is a generated civilization (see `AI.md`). Any empty seats are played by the existing AI civilizations.
+- **Rooms** are four-letter codes. The invite link (`?room=ABCD&relay=…`) pre-fills the code and pins the relay, so everyone meets on the same one.
+- **The host is the referee.** The host's browser runs the pure rules in `src/game` and broadcasts the public state after every change. Guests send *actions* (`event` choice, `orders`, `ready`) and render whatever comes back. Nobody can see anyone else's choice until the host reveals it.
+- **Hidden information:** pending choices and orders never leave the host. `publicView()` strips them before broadcasting.
+- **Timers** are owned by the host. Each phase has a deadline, and anyone who hasn't answered gets the default. Clients show countdowns adjusted for the host's clock.
+- **Dropouts:** a player silent for 20s mid-game is handed to the AI. Empty seats are AI from the start.
+- **Late messages:** `lobby` and `state` are *retained* on the relay, so a reconnecting player immediately gets the latest.
 
-The same four crises play out, but now every player decides at once, **in secret**:
+## Transports (`src/net/transport.ts`)
 
-1. **Briefing:** everyone sees the scene and the crisis.
-2. **Whispers (60s):** private 1-to-1 messages. Promise things, form alliances, lie.
-3. **Decide (9–20s):** each player locks in a choice from their own civilization's options.
-4. **Reveal:** all choices resolve together. The news panel shows the event through every civilization's eyes, and some choices stay hidden until the end.
-5. After four rounds, **the thousand-year jump** shows the shared future, and the chronicle reveals every secret deal.
+| Transport | Used when | Notes |
+| --- | --- | --- |
+| `MqttTransport` | Default online play | Public MQTT relays over `wss://` (EMQX, HiveMQ, Mosquitto, tried in order). No accounts, no server of ours. |
+| `LocalTransport` | `?net=local` | BroadcastChannel between tabs of one browser. Handy for solo testing. |
+| `OfflineTransport` | Solo vs AI | Loops messages back locally. |
 
-The tension is the wicked problem itself: each player is rewarded for protecting themselves, and if everyone does, the sky becomes a cage.
+Every transport implements the same three methods (`connect`, `publish`, `close`), so moving to a dedicated service (PartyKit, Ably, a small Node relay) is a one-file change.
 
-## Why the current code is ready for it
+## Testing
 
-- `story/` is pure and deterministic: state in, state out. It can run on a server as-is.
-- Decisions are data (`{scenario, choiceId}`), so the network messages are tiny.
-- `decide()` already returns per-civilization news and trust reactions. Multiplayer needs a `decideAll(state, choices[])` that resolves simultaneous choices.
+`npm run relay:local` starts a real MQTT broker locally. `npm run test:mp` then drives three separate browser players through a whole game against it. It checks that every phase transition reaches everyone, and that all three end with identical state.
 
-## Suggested stack
+## Limits of v0.3 (and what to do next)
 
-- A lobby with a 4-letter room code, and a host-authoritative room on a small realtime service (Vercel plus a hosted websocket or PartyKit-style room). The room holds the `StoryState`; clients only render.
-- No accounts. Rooms are ephemeral.
-
-## Not doing yet
-
-Building a networked mode would have taken time away from the 5-minute single-player experience. This doc and the pure story engine are the foundation.
+- **Public relays are best-effort.** They're free and shared, with no uptime promise. They're fine for playtests and class demos. For a real launch, run our own relay and point the transport at it.
+- **The game ends if the host leaves.** Next step: host migration (any client already has the latest public state; the hidden pending choices would be re-collected).
+- **No authentication.** Anyone with the room code can join an open lobby. Rooms are short-lived and carry no personal data, but private rooms would need a server.
+- **Chat is quick-chat only** (preset lines, public or whispered). Free text would need moderation.

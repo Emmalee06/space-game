@@ -12,7 +12,7 @@ import { C, R, type Ramp } from './palette';
  * index and is then a cheap blit.
  */
 
-export type PlanetKind = 'terra' | 'mire' | 'vanta' | 'foundry' | 'europa' | 'gas' | 'luna';
+export type PlanetKind = 'terra' | 'mire' | 'vanta' | 'foundry' | 'europa' | 'gas' | 'luna' | 'titan';
 export type PlanetState = 'normal' | 'thriving' | 'drained' | 'scar' | 'dark' | 'web' | 'cage';
 
 interface Surface {
@@ -23,7 +23,7 @@ interface Surface {
 
 const N = {
   terra: makeNoise3(11), mire: makeNoise3(22), vanta: makeNoise3(33), foundry: makeNoise3(44),
-  europa: makeNoise3(55), gas: makeNoise3(66), luna: makeNoise3(77),
+  europa: makeNoise3(55), gas: makeNoise3(66), luna: makeNoise3(77), titan: makeNoise3(88),
 };
 
 function surface(kind: PlanetKind, state: PlanetState): Surface {
@@ -100,6 +100,15 @@ function surface(kind: PlanetKind, state: PlanetState): Surface {
           const band = Math.sin((y + turb * 0.35) * 16) * 0.5 + 0.5;
           const spot = Math.hypot(x - 0.35, (y + 0.3) * 1.6) < 0.16 && z > 0;
           return spot ? [R.warm, 0.55, null] : [R.gas, 0.2 + band * 0.7, null];
+        },
+      };
+    case 'titan':
+      return {
+        atmo: '#f0c070',
+        sample: (x, y, z) => {
+          const n = N.titan.fbm(x * 2, y * 5, z * 2, 3);
+          const sea = N.titan.fbm(x * 4 + 3, y * 4, z * 4, 3) < 0.4;
+          return sea ? [R.ash, 0.4 + n * 0.3, null] : [R.haze, 0.3 + n * 0.55, null];
         },
       };
     case 'luna':

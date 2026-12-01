@@ -1,19 +1,26 @@
 {
   "name": "elysium-space-sovereignty",
   "private": true,
-  "version": "0.2.0",
-  "description": "ELYSIUM: a short, cinematic pixel-art story about a shared sky. Four decisions, a thousand years, seven futures.",
+  "version": "0.3.0",
+  "description": "ELYSIUM: a grand-strategy, multiplayer pixel-art game about a shared sky. Five powers, four crises, a thousand years.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "relay:local": "node scripts/local-relay.cjs",
+    "test:mp": "node scripts/mp-test.cjs"
   },
   "devDependencies": {
+    "aedes": "^0.51.3",
     "typescript": "~5.9.3",
     "vite": "^5.4.21",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "ws": "^8.18.0"
+  },
+  "dependencies": {
+    "mqtt": "^5.15.1"
   }
 }

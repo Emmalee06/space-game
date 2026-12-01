@@ -1,4 +1,5 @@
-import type { Mood, Sfx } from '../story/types';
+export type Mood = 'space' | 'bridge' | 'tension' | 'mire' | 'council' | 'crisis' | 'future' | 'silence' | 'dark' | 'strategy';
+export type Sfx = 'boom' | 'laser' | 'dock' | 'chord' | 'radio' | 'alarm' | 'glitch' | 'powerdown' | 'whoosh';
 
 /**
  * Procedural audio: every sound is synthesised with WebAudio, so there are no
@@ -31,6 +32,7 @@ const MOODS: Record<Mood, MoodDef | null> = {
   crisis: { pad: [40, 41, 47, 52, 53], wave: 'sawtooth', cutoff: 900, gain: 0.04, pulse: 3.2, sub: 28, ambience: 'heartbeat' },
   future: { pad: [60, 67, 72, 74, 79], wave: 'triangle', cutoff: 1600, gain: 0.05, sparkle: { notes: [84, 86, 88, 91, 93, 96], every: 1.4 } },
   dark: { pad: [33, 40], wave: 'sine', cutoff: 200, gain: 0.05, ambience: 'wind' },
+  strategy: { pad: [45, 52, 57, 59, 64], wave: 'triangle', cutoff: 800, gain: 0.04, sub: 33, sparkle: { notes: [76, 79, 83, 86], every: 3.2 } },
   silence: null,
 };
 

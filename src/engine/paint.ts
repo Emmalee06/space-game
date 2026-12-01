@@ -8,8 +8,14 @@
  *  - ctx helpers (px, rect, line…) for cheap per-frame details.
  */
 
-export const W = 320;
-export const H = 180;
+/** Viewport art resolution (the game world). */
+export const W = 480;
+export const H = 270;
+/** The whole console frame, in the same pixel units. */
+export const FW = 640;
+export const FH = 360;
+/** Where the viewport sits inside the frame. */
+export const VP = { x: 80, y: 8 };
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 /** Ordered-dither threshold in [0,1) for a pixel. */

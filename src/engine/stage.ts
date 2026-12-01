@@ -1,4 +1,4 @@
-import { H, W, bayer, canvas, ctx2d, type Ctx } from './paint';
+import { FH, FW, H, VP, W, bayer, canvas, ctx2d, type Ctx } from './paint';
 
 /** A scene draws itself every frame. `t` is seconds since the scene started. */
 export interface Scene {
@@ -24,7 +24,11 @@ interface ActiveTransition {
  */
 export class Stage {
   readonly root: HTMLElement;
+  /** Overlay exactly covering the viewport. */
   readonly overlay: HTMLElement;
+  /** Layer covering the whole console frame (HUD panels, buttons). */
+  readonly hud: HTMLElement;
+  readonly frame: HTMLCanvasElement;
   private cv: HTMLCanvasElement;
   private g: Ctx;
   private off = canvas(W, H);
@@ -45,11 +49,17 @@ export class Stage {
     this.cv = canvas(W, H);
     this.cv.className = 'stage-canvas';
     this.g = ctx2d(this.cv);
+    this.frame = canvas(FW, FH);
+    this.frame.className = 'stage-frame';
     this.overlay = document.createElement('div');
     this.overlay.className = 'stage-overlay';
+    this.hud = document.createElement('div');
+    this.hud.className = 'stage-hud';
     this.root = document.createElement('div');
     this.root.className = 'stage';
-    this.root.append(this.cv, this.overlay);
+    this.root.style.setProperty('--vx', String(VP.x));
+    this.root.style.setProperty('--vy', String(VP.y));
+    this.root.append(this.frame, this.cv, this.overlay, this.hud);
     parent.appendChild(this.root);
     const fit = () => this.fit();
     window.addEventListener('resize', fit);
@@ -64,10 +74,10 @@ export class Stage {
 
   private fit() {
     const vw = window.innerWidth, vh = window.innerHeight;
-    let s = Math.min(vw / W, vh / H);
+    let s = Math.min(vw / FW, vh / FH);
     if (s >= 2) s = Math.floor(s); // crisp integer scaling when there's room
-    this.root.style.width = `${Math.round(W * s)}px`;
-    this.root.style.height = `${Math.round(H * s)}px`;
+    this.root.style.width = `${Math.round(FW * s)}px`;
+    this.root.style.height = `${Math.round(FH * s)}px`;
     this.root.style.setProperty('--u', `${s}px`);
   }
 

@@ -1,21 +1,19 @@
 # Roadmap
 
-## v0.2: the cinematic redesign ✅
-- [x] Scenario-based structure: intro → 4 decisions → thousand-year jump → future → ending
-- [x] 7 morally ambiguous endings, with replay tracking ("futures discovered")
-- [x] AI civilizations with values; three-way propaganda news; per-civilization historians
-- [x] Procedural pixel art: galaxy, Terra and the Lattice, Europa, the bridge, the council chamber, Mire, the future system
-- [x] Planets that change with the future (drained, scarred, dark, thriving)
-- [x] Procedural soundtrack and sound effects, mute toggle
-- [x] Typewriter dialogue with voice blips, a timed crisis, skip intro on replay
-- [x] Exhaustive story tests (every path)
+## v0.3: grand strategy + multiplayer ✅
+- [x] Online rooms: 4-letter codes, lobby, 2–5 players, host-authoritative state sync, AI for empty seats and dropouts
+- [x] Secret simultaneous choices; "The System Answered" reveal; quick-chat diplomacy and whispers
+- [x] Strategy layer: 9 worlds, influence and fleets, credits, trust, pacts, sabotage, strikes, tension, the Lattice
+- [x] Four crises rewritten as N-player dilemmas; 8 endings; sovereignty scoreboard and legacies
+- [x] Finer pixel art (480×270) inside a painted console bezel; 7 new portraits; new species (Drift, Sela)
+- [x] Tests: hundreds of full rule games; a 3-player end-to-end online test against a real MQTT relay
 
 ## Next
-- [ ] Landing on a planet: a surface-descent transition into Mire
-- [ ] More animation on characters (Oru's throat pulse, Halloran's visor scan)
-- [ ] A Vanta city scene and a Foundry surface scene
-- [ ] A second branch inside each scenario, so the same choice plays out differently depending on history
-- [ ] `LlmNarrator` behind a serverless function (see `AI.md`)
-- [ ] Accessibility: text speed setting, reduced-motion mode (no shake or glitch), captions for sound cues
-- [ ] Multiplayer prototype (see `MULTIPLAYER.md`)
-- [ ] Hand-drawn art pass replacing procedural sprites, keeping the same signatures
+- [ ] Host migration, so the game survives the host leaving
+- [ ] Our own relay (or PartyKit/Ably) for reliability; private rooms
+- [ ] More crises per game, drawn from a larger pool, so replays differ
+- [ ] Order animations on the map (fleets flying along lanes, influence pulses)
+- [ ] Balance pass using AI-vs-AI tournaments
+- [ ] LLM chronicle and diplomat voices (see `AI.md`)
+- [ ] Accessibility: text speed, reduced motion, colour-blind-safe faction markers
+- [ ] Mobile layout polish (it works in landscape; it could be nicer)
