@@ -1,56 +1,66 @@
 # Architecture
 
-The foundation follows the "Elysium AI pipeline" from the design doc:
-
 ```
-PLAYER ACTION ──▶ (AI INTERPRETATION) ──▶ SIMULATION ENGINE ──▶ GENERATED CONSEQUENCES ──▶ THE UNIVERSE CHANGES
-  ui/ → core/actions      core/narrative (future LLM)    core/effects + turn     core/narrative + news       GameState
+title ─▶ intro ─▶ [scenario × 4] ─▶ outro ─▶ thousand-year jump ─▶ future ─▶ ending ─▶ chronicle ─▶ replay
+                     │
+                     ├─ intro beats (scenes, dialogue)
+                     ├─ choice (optional timer)
+                     ├─ decide() → consequence beats + news + trust shifts
+                     └─ "X will remember that" + "The system reacts"
 ```
 
-**Golden rule: the simulation decides *what* happens, and the narrator only decides *how it's told*.**
-This keeps the game fair and debuggable when we add AI-generated content.
+## The golden rule
 
-## Layers
+**`src/story` decides what happens. `src/ui` + `src/art` decide how it looks and sounds.**
 
-| Layer | Folder | Knows about | Never touches |
-| --- | --- | --- | --- |
-| Simulation | `src/core` | only itself | DOM, canvas, `window` (except `save.ts`) |
-| Rendering | `src/render` | reads `GameState` | never mutates state |
-| UI | `src/ui` | calls the `core` public API (`src/core/index.ts`) | game rules |
+The story layer is pure TypeScript with no DOM, so `tests/story.test.ts` can play all 320 paths through the game in milliseconds. That's what lets us change the writing or balance with confidence.
 
-## Key design decisions
+## Beats
 
-1. **`GameState` is plain JSON.** No classes or functions live in state, so saving is just `JSON.stringify`. It also makes it easy to send state over a network (multiplayer), diff it, or hand it to an LLM as context.
-2. **Effects are data.** Every outcome (`bloc`, `relation`, `opinion`, `influence`, `habitability`, …) is an `Effect` object applied by `applyEffect()` in `effects.ts`. That function is the rulebook. An LLM could propose Effects, and the engine would validate and apply them.
-3. **Consequence chains.** An action returns `ChainStep[]` with a stage (*Immediate*, *Unexpected*, *Political*, *Internal*, *Long-term*) and a `delay` in turns. Delayed steps are stored in `state.scheduled` and fire in `endTurn()`.
-4. **Deterministic RNG.** `rngState` lives in `GameState` (`core/rng.ts`), so the same seed plus the same inputs gives the same game. That's essential for bug reports, automated playtesting and lockstep multiplayer. Never use `Math.random()` in `core/`.
-5. **Memory.** Characters keep `memories[]` with a kind, text and weight. Today the narrator quotes the latest one. Later, the full list becomes LLM context.
-6. **Secrets.** AI factions record hidden actions in `state.secrets`. These are revealed by chance or by an Intelligence Sweep, and applying their `onReveal` effects is what makes the System feel alive even when you're not watching.
+The script is a list of `Beat`s: plain data that the `Director` performs.
 
-## End-of-turn pipeline (`core/turn.ts`)
+| Beat | Does |
+| --- | --- |
+| `scene` | Switch scene with a transition (`dissolve`, `black`, `white`, `glitch`, `cut`) |
+| `say` | Dialogue box with portrait, name banner, typewriter text and voice blips |
+| `cap` | Cinematic caption with no box (intro, future) |
+| `act` | A named scene action: `europa:intercept`, `lattice:dark`, `bridge:alert`, `luna:strike`… |
+| `fx` / `sfx` / `music` | Glitch, shake, flash, red-alert tint; sound effects; music mood |
+| `wait` | A pause. Silence is part of the writing. |
 
-1. Log the year's aggression (feeds the Leadership Paradox)
-2. Fire due consequence steps
-3. Rival faction AI (`ai.ts`)
-4. Your government's autonomy: plots, rogue commanders
-5. World events (tension at 100 means someone launches)
-6. Leadership Paradox drift (Hawk / Dove / Erratic / Pragmatist)
-7. Economy, satellite repairs, scientists defecting
-8. Secrets revealed by chance
-9. Roll at most one crisis decision
-10. Coup check → game over
-11. Term end check
+## Decisions
 
-## How to add…
+A `Choice` has:
 
-- **A player action:** add an entry to `ACTIONS` in `core/actions.ts` (target, cost, aggression, `chain()`). The UI picks it up automatically based on its `target`.
-- **A crisis:** add it to `DECISIONS` in `core/decisions.ts` and a trigger in `rollDecisions()`.
-- **An AI behaviour:** add an `AgendaId`, give it a weight in `runFactionAI`, and add a handler in `AGENDA`.
-- **A new kind of Effect:** extend the `Effect` union in `types.ts` and handle it in `applyEffect()`. TypeScript will flag anywhere else you need to update.
-- **A location or faction:** edit `core/data/*.ts`. Map coordinates are in 384×216 pixel space.
-- **A screen:** add a `(app) => Screen` function in `ui/screens/` and a method on `App`.
-- **An LLM narrator:** implement `NarrativeProvider` (`core/narrative.ts`) and call `setNarrator()`. Keep the templates as an offline fallback. Do the API call server-side (for example a Vercel Function) so keys never reach the browser.
+- `label`: a short line that never spoils what happens
+- `tags`: what the choice *is* (`open`, `force`, `control`, `care`, `profit`, `wait`, `share`)
+- `trust`: optional choice-specific shifts
+- `beats(state)`: the consequences, built from the world as it was *before* the choice
+- `apply(state)`: flags and harm
+- `news(state)`: how each civilization's media reports it
 
-## Testing
+Each civilization (`story/civs.ts`) has **values** over those tags. Trust changes come from what kind of leader you are being, not from per-choice scripting, so a new scenario automatically gets believable reactions.
 
-`tests/simulation.test.ts` plays 40 random games headless and checks invariants and determinism. It's the seed of the "AI agents playtest strategies" idea. Add strategy bots (pure hawk, pure dove, erratic) to look for exploits and balance issues.
+## The thousand years (`story/endings.ts`)
+
+`computeFuture()` reduces the run to four facts: who holds the sky (`web | cage | vanta | dark`), what happened to Mire (`thriving | drained | empty | closed`), the Foundry's fate (`scar | empire | reserve`), and whether Luna survived. `pickEnding()` maps those facts and the run's flags to one of seven endings. The art reads the same facts. Planets have `state`s (`drained`, `scar`, `dark`, `thriving`) and scenes have variants, so the future is *shown*, not just told.
+
+## Art
+
+- Everything is drawn in code at 320×180, using the master palette in `art/palette.ts`, which is derived from the reference art.
+- Heavy per-pixel work (nebulae, planets, water) uses `Buf` (ImageData) and is baked or cached. Planets cache up to 96 rotation frames lazily.
+- Characters are painted from shaded primitives with one key light and a 1px ink outline, so they share a single art language.
+- To swap in hand-drawn art later, keep the same function signatures (`portrait(who, face)`, `drawPlanet(...)`, scene factories) and nothing else needs to change.
+
+## Audio
+
+`engine/audio.ts` synthesizes everything:
+- **Moods** are layered detuned drones plus sparse events (`space`, `bridge`, `tension`, `mire` with frogs and drips, `council`, `crisis` with a heartbeat, `future`, `dark`, `silence`). They crossfade.
+- **SFX** cover the boom, laser, docking chime, the Mirrow chord, radio static, alarm, power-down, the time-jump riser, and the per-character voice blips.
+
+## Adding a scenario
+
+1. Write a `Scenario` in `story/script.ts`: intro beats, a prompt, and 3–4 choices.
+2. If it needs a new place, add a scene factory in `art/scenes/` and a case in `Director.make()`.
+3. If it needs new scene actions, add them to the `Act` type and handle them in `Director.act()`.
+4. Run `npm test`. It walks every path and confirms every ending is still reachable.

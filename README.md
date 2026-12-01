@@ -1,22 +1,34 @@
-# Elysium: Space Sovereignty
+# ELYSIUM
 
-*A grand strategy RPG about power, betrayal, and the consequences of controlling a universe that belongs to everyone.*
+*A short, cinematic pixel-art story about a shared sky.*
 
 > **How can we keep space peaceful when countries depend on it for military and national security?**
 
-You lead a space-faring faction in a solar system where nobody officially owns anything, but influence, military presence and treaties draw an invisible map of power. You have to protect your people, expand your influence and stay in power. Your generals, citizens, corporations and scientists all have their own agendas, and so does everyone else.
+Humanity has spread across the solar system, and every world depends on the **Lattice**, a web of satellites that guides ships, warns of storms and carries every voice. It was built to keep everyone safe. Anything that can keep you safe can also be aimed.
 
-**This is v0.1, a bare-bones prototype.** It's meant to show the direction and lay a solid foundation, not to be the finished game.
+You are the new **Warden of the Lattice**. You make four decisions. Then the game jumps **a thousand years** into the future to show you what they became.
 
-![Title screen](docs/screenshots/title.png)
-![Strategic map](docs/screenshots/map.png)
-![Council chamber](docs/screenshots/council.png)
+- About **5 minutes**, single-player, best with sound
+- **4** decisions with no "right" answer, one of them on a 9-second clock
+- **7** possible futures, none of them simply good or bad
+- Civilizations that react to the *kind* of leader you are and remember what you did
+- Every pixel and every sound is generated in code. There are no image or audio files.
+
+**Play:** https://space-game-swart-kappa.vercel.app
+
+![Title](docs/screenshots/title.png)
+![An unknown fleet at Europa](docs/screenshots/europa.png)
+![The system reacts](docs/screenshots/news.png)
+![Mire, home of the Mirrow](docs/screenshots/mire.png)
+![The council chamber](docs/screenshots/council.png)
+![Nine seconds](docs/screenshots/crisis.png)
+![How they remember you](docs/screenshots/chronicle.png)
 
 ---
 
 ## Running it locally
 
-You need **[Node.js](https://nodejs.org/) 18 or newer** (20+ recommended).
+You need **[Node.js](https://nodejs.org/) 18+**.
 
 ```bash
 git clone https://github.com/Emmalee06/space-game.git
@@ -29,67 +41,52 @@ Then open the URL it prints (usually http://localhost:5173).
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Start the dev server with hot reload |
-| `npm run build` | Type-check and build a production bundle into `dist/` |
-| `npm run preview` | Serve the production build locally |
-| `npm test` | Run the simulation tests (includes headless random playthroughs) |
-| `npm run typecheck` | TypeScript check only |
+| `npm run dev` | Dev server with hot reload |
+| `npm run build` | Type-check and build into `dist/` |
+| `npm run preview` | Serve the production build |
+| `npm test` | Play **every** path through the story (320 of them) and check all 7 endings are reachable |
 
-## Deploying to Vercel
+**Dev tools:** add `?gallery` to the URL to see every planet, portrait and ship. Add `?scene=bridge` (or `galaxy`, `orbit`, `europa`, `council`, `mire`, `mire:drained`, `world:foundry`, `future`, `jump`, `bridge:alert`) to preview a single scene.
 
-The repo is set up for Vercel already (`vercel.json`, Vite preset).
+**Controls:** click/tap or Space/Enter to advance. Use the arrow keys or 1–4 to choose. Use the ♪ button to mute.
 
-1. Go to [vercel.com/new](https://vercel.com/new) and import this GitHub repository.
-2. Leave the defaults (framework **Vite**, build `npm run build`, output `dist`) and click **Deploy**.
+## Deploying
 
-Every push to the branch you choose will redeploy automatically. To deploy from the command line instead, run `npx vercel` and then `npx vercel --prod`.
+The project is set up for Vercel (`vercel.json`, Vite preset). It's currently deployed manually:
 
----
+```bash
+npx vercel deploy --prod
+```
 
-## How to play (v0.1)
+## The cast
 
-- **One turn = one year.** Your term lasts 20 years, and you get 3 **action points** per year.
-- **Power blocs:** Military (demands strength), Citizens (security), Corporations (profit), Scientists (freedom). If any bloc stays below 20% for 3 years, you risk a **coup**: a military coup, a people's revolution, a corporate takeover or a colony uprising.
-- **The Leadership Paradox:** your recent actions make you a *Hawk*, a *Dove*, *Erratic* or a *Pragmatist*. Every extreme gets punished differently.
-- **The map:** click a world. The coloured ring shows each faction's share of influence. Nobody owns anything.
-- **Consequence chains:** most actions show an immediate result plus `?` steps that unfold in later years. Destroying a satellite network blinds your rival's military, and it also knocks out civilian navigation.
-- **Treaties:** write your own clauses. The *Lunar Commons Agreement* is already active, and it has a loophole: build a research station, then declare a "temporary safety zone".
-- **Characters remember:** leaders and advisors keep a memory of what you did to them. Visit the **Council Chamber** to hear what they think.
-- **You don't fully control your government:** advisors build plots, and hawkish commanders may build weapons, or launch strikes, without your orders. Run **Intelligence Sweeps**.
-- **Rival factions act on their own:** they expand, arm, sign pacts, and keep secrets that come out later.
-- **Nothing resets:** a world ruined by a strike stays ruined for the rest of the game.
+| | |
+|---|---|
+| **KITE** | Your adjutant. An old cargo-navigation drone. Slightly too honest. |
+| **Oru of the Mirrow** | Elder of an amphibian choir-democracy from the swamp world Mire. Patient, ancient, easy to exploit. |
+| **Admiral Halloran** | Vanta, a neon surveillance state that believes peace is superiority nobody dares test. Nobody has seen the face under the helm. |
+| **Quill** | Chair of Halcyon Extraction, a corporation that owns a moon. Not evil, exactly. Just very good at invoices. |
 
----
+## How it's built
 
-## Project structure
+Vite + TypeScript, with no engine and no framework. Everything is drawn into a 320×180 canvas and scaled up with crisp integer scaling. The UI is a DOM overlay on the same pixel grid.
 
 ```
 src/
-  core/            ← the game simulation: pure TypeScript, no DOM
-    types.ts         every data type (GameState is plain JSON)
-    state.ts         new-game setup + helpers
-    effects.ts       the ONLY code that mutates state from Effects + the consequence engine
-    actions.ts       player actions and their consequence chains
-    decisions.ts     crisis events with hard choices
-    ai.ts            rival faction AI + your own government acting without you
-    turn.ts          end-of-turn pipeline, Leadership Paradox, economy, coups
-    narrative.ts     NarrativeProvider: the seam where an LLM will plug in
-    save.ts          localStorage save/load
-    data/            factions, locations, characters, treaty clauses
-  render/          ← procedural pixel art (canvas), no assets needed
-    pixel.ts         dithering, planets, nebulae, lines
-    portrait.ts      procedural 24×24 character portraits
-    solarMap.ts      the strategic map
-    scenes.ts        title backdrop + council chamber
-  ui/              ← DOM screens, panels, modals (no framework)
-tests/             ← simulation tests + random headless playthroughs
-docs/              ← architecture notes and roadmap
+  engine/   stage (canvas, scaling, transitions, post-fx), paint (pixel primitives,
+            dithering), noise, tween, audio (procedural WebAudio music + sfx)
+  art/      palette, sky (nebulae, stars, galaxy), planets (procedural, rotating,
+            with future "states"), ships, characters (portraits), fx,
+            scenes/ (space, interiors, mire)
+  story/    PURE game logic, no DOM: types, civs (AI civilizations), script
+            (the writing), engine (decisions), endings (the thousand-year future),
+            narrator (the seam for AI-generated storytelling)
+  ui/       director (runs scenes and pacing), ui (dialogue, choices, news),
+            title
+  dev/      ?gallery and ?scene= previews
+tests/      exhaustive story tests
 ```
 
-See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how the pieces fit together and how to add things, and **[docs/ROADMAP.md](docs/ROADMAP.md)** for what comes next.
+See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together, **[docs/AI.md](docs/AI.md)** for the AI systems, **[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)** for the planned multiplayer mode, and **[docs/ROADMAP.md](docs/ROADMAP.md)** for what's next.
 
-## Tech
-
-[Vite](https://vitejs.dev/) + TypeScript, no game engine and no UI framework. Pixel art is drawn procedurally at 384×216 and scaled up. Fonts are *Press Start 2P* and *VT323* from Google Fonts.
-
-The simulation is deliberately engine-agnostic, so it can later run on a server (multiplayer), feed AI playtesting agents, or be ported to Godot or Unity.
+The earlier turn-based strategy prototype (v0.1) lives in this repo's git history at commit `8aae622`.

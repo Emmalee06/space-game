@@ -1,8 +1,8 @@
 {
   "name": "elysium-space-sovereignty",
   "private": true,
-  "version": "0.1.0",
-  "description": "Elysium: Space Sovereignty, a grand strategy RPG about power, betrayal and the consequences of controlling a universe that belongs to everyone.",
+  "version": "0.2.0",
+  "description": "ELYSIUM: a short, cinematic pixel-art story about a shared sky. Four decisions, a thousand years, seven futures.",
   "type": "module",
   "scripts": {
     "dev": "vite",
