@@ -2,28 +2,32 @@
  * Transports move JSON messages between players in a room. The game never
  * knows which one it's using.
  *
- *  - MqttTransport: real internet play through public MQTT brokers over
- *    secure WebSockets. No server of our own, no accounts. Swap the broker
- *    list (or this whole class) for a dedicated service when the game grows.
+ *  - MqttTransport: real internet play through an MQTT relay over secure
+ *    WebSockets. No server of our own, no accounts. Point it at our own relay
+ *    (or swap this class for PartyKit/Colyseus) when the game grows.
  *  - LocalTransport: BroadcastChannel between tabs of the same browser.
- *    Great for testing multiplayer alone (?net=local).
+ *    Handy for testing multiplayer alone (?net=local).
  *  - OfflineTransport: single-player; messages loop back to yourself.
+ *
+ * Topics within a room: lobby, state, up, pos, chat, priv/<playerId>.
+ * Each client subscribes only to the topics it needs.
  */
 
-export type Channel = 'lobby' | 'state' | 'up' | 'chat';
-export type Handler = (channel: Channel, msg: unknown) => void;
+export type Handler = (topic: string, msg: unknown) => void;
+export interface PubOpts { retain?: boolean; /** fire-and-forget (positions) */ fast?: boolean }
 
 export interface Transport {
   readonly label: string;
-  connect(room: string, onMessage: Handler): Promise<void>;
-  /** retain: keep the latest message so late joiners receive it immediately. */
-  publish(channel: Channel, msg: unknown, retain?: boolean): void;
+  connect(room: string, topics: string[], onMessage: Handler): Promise<void>;
+  publish(topic: string, msg: unknown, opts?: PubOpts): void;
   close(): void;
 }
 
+const NS = 'elysium/v4';
+
 // ---------------------------------------------------------------------------
 
-/** Public brokers, tried in order. All speak MQTT over wss:// on port 443-compatible paths. */
+/** Public relays, tried in order. */
 export const DEFAULT_BROKERS = [
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
@@ -32,15 +36,14 @@ export const DEFAULT_BROKERS = [
 
 export class MqttTransport implements Transport {
   label = 'internet';
-  /** Hostname of the relay actually in use (shared in invite links). */
   relay = '';
   private client: import('mqtt').MqttClient | null = null;
   private base = '';
   constructor(private brokers: string[] = DEFAULT_BROKERS) {}
 
-  async connect(room: string, onMessage: Handler) {
+  async connect(room: string, topics: string[], onMessage: Handler) {
     const mqtt = (await import('mqtt')).default;
-    this.base = `elysium/v3/${room}`;
+    this.base = `${NS}/${room}`;
     let lastErr: unknown = null;
     for (const url of this.brokers) {
       try {
@@ -54,10 +57,9 @@ export class MqttTransport implements Transport {
         this.label = 'internet · ' + new URL(url).hostname;
         this.relay = new URL(url).hostname;
         client.on('message', (topic, payload) => {
-          const ch = topic.slice(this.base.length + 1) as Channel;
-          try { onMessage(ch, JSON.parse(payload.toString())); } catch { /* ignore malformed */ }
+          try { onMessage(topic.slice(this.base.length + 1), JSON.parse(payload.toString())); } catch { /* ignore malformed */ }
         });
-        await new Promise<void>((res, rej) => client.subscribe(`${this.base}/#`, { qos: 1 }, (e) => (e ? rej(e) : res())));
+        await new Promise<void>((res, rej) => client.subscribe(topics.map((t) => `${this.base}/${t}`), { qos: 0 }, (e) => (e ? rej(e) : res())));
         return;
       } catch (e) {
         lastErr = e;
@@ -66,8 +68,8 @@ export class MqttTransport implements Transport {
     throw new Error('Could not reach any relay. ' + String(lastErr ?? ''));
   }
 
-  publish(channel: Channel, msg: unknown, retain = false) {
-    this.client?.publish(`${this.base}/${channel}`, JSON.stringify(msg), { qos: 1, retain });
+  publish(topic: string, msg: unknown, opts: PubOpts = {}) {
+    this.client?.publish(`${this.base}/${topic}`, JSON.stringify(msg), { qos: opts.fast ? 0 : 1, retain: !!opts.retain });
   }
 
   close() {
@@ -82,27 +84,30 @@ export class LocalTransport implements Transport {
   label = 'this browser (tabs)';
   private bc: BroadcastChannel | null = null;
   private room = '';
+  private topics = new Set<string>();
   private onMessage: Handler = () => {};
 
-  async connect(room: string, onMessage: Handler) {
+  async connect(room: string, topics: string[], onMessage: Handler) {
     this.room = room;
+    this.topics = new Set(topics);
     this.onMessage = onMessage;
-    this.bc = new BroadcastChannel('elysium-' + room);
-    this.bc.onmessage = (e) => onMessage(e.data.ch, e.data.msg);
+    this.bc = new BroadcastChannel(`${NS}/${room}`);
+    this.bc.onmessage = (e) => { if (this.topics.has(e.data.topic)) onMessage(e.data.topic, e.data.msg); };
     // Deliver retained messages, like an MQTT broker would.
-    for (const ch of ['lobby', 'state'] as Channel[]) {
+    for (const t of ['lobby', 'state']) {
+      if (!this.topics.has(t)) continue;
       try {
-        const raw = localStorage.getItem(`elysium.retain.${room}.${ch}`);
-        if (raw) setTimeout(() => onMessage(ch, JSON.parse(raw)), 0);
+        const raw = localStorage.getItem(`${NS}.retain.${room}.${t}`);
+        if (raw) setTimeout(() => onMessage(t, JSON.parse(raw)), 0);
       } catch { /* ignore */ }
     }
   }
 
-  publish(ch: Channel, msg: unknown, retain = false) {
-    if (retain) try { localStorage.setItem(`elysium.retain.${this.room}.${ch}`, JSON.stringify(msg)); } catch { /* ignore */ }
-    this.bc?.postMessage({ ch, msg });
+  publish(topic: string, msg: unknown, opts: PubOpts = {}) {
+    if (opts.retain) try { localStorage.setItem(`${NS}.retain.${this.room}.${topic}`, JSON.stringify(msg)); } catch { /* ignore */ }
+    this.bc?.postMessage({ topic, msg });
     // BroadcastChannel doesn't echo to the sender; MQTT does. Match MQTT.
-    setTimeout(() => this.onMessage(ch, msg), 0);
+    if (this.topics.has(topic)) setTimeout(() => this.onMessage(topic, msg), 0);
   }
 
   close() { this.bc?.close(); this.bc = null; }
@@ -113,8 +118,9 @@ export class LocalTransport implements Transport {
 export class OfflineTransport implements Transport {
   label = 'offline';
   private onMessage: Handler = () => {};
-  async connect(_room: string, onMessage: Handler) { this.onMessage = onMessage; }
-  publish(ch: Channel, msg: unknown) { setTimeout(() => this.onMessage(ch, msg), 0); }
+  private topics = new Set<string>();
+  async connect(_room: string, topics: string[], onMessage: Handler) { this.onMessage = onMessage; this.topics = new Set(topics); }
+  publish(topic: string, msg: unknown) { if (this.topics.has(topic)) setTimeout(() => this.onMessage(topic, msg), 0); }
   close() {}
 }
 

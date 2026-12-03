@@ -1,39 +1,56 @@
 # Multiplayer
 
+Real networking: each player is a separate browser on a separate connection. Players on different machines meet through a relay.
+
 ## How it works
 
 ```
- Guest ──up: actions──▶ ┌─────────┐ ──state (retained)──▶ every player
- Guest ──up: actions──▶ │  RELAY  │ ──lobby (retained)──▶ every player
- Host  ◀────────────────│ (MQTT)  │ ◀─chat───────────────▶ every player
-   │                    └─────────┘
-   └─ runs src/game (the rules) and broadcasts state
+            pos (12 Hz, fire-and-forget) ──────────────▶ every player
+ Player ──  up: actions (claim, talk, vote…) ──▶ ┌───────┐
+ Player ──  chat (proximity bubbles) ──────────▶ │ RELAY │ ──state (retained)──▶ every player
+ Host   ◀────────────────────────────────────────│ MQTT  │ ──lobby (retained)──▶ every player
+   │      priv/<id>: agenda, intel, replies ───▶ └───────┘ ──▶ one player only
+   └─ runs src/sim/rules.ts (the referee)
 ```
 
-- **Rooms** are four-letter codes. The invite link (`?room=ABCD&relay=…`) pre-fills the code and pins the relay, so everyone meets on the same one.
-- **The host is the referee.** The host's browser runs the pure rules in `src/game` and broadcasts the public state after every change. Guests send *actions* (`event` choice, `orders`, `ready`) and render whatever comes back. Nobody can see anyone else's choice until the host reveals it.
-- **Hidden information:** pending choices and orders never leave the host. `publicView()` strips them before broadcasting.
-- **Timers** are owned by the host. Each phase has a deadline, and anyone who hasn't answered gets the default. Clients show countdowns adjusted for the host's clock.
-- **Dropouts:** a player silent for 20s mid-game is handed to the AI. Empty seats are AI from the start.
-- **Late messages:** `lobby` and `state` are *retained* on the relay, so a reconnecting player immediately gets the latest.
+Topics per room live under `elysium/v4/<ROOM>/…`:
+
+| Topic | Direction | Content |
+| --- | --- | --- |
+| `lobby` | host → all, retained | players, characters, started |
+| `state` | host → all, retained | public game state (max ~7/s) |
+| `up` | client → host | actions: claim, ability, repair, invent, door, talk, use, propose, answer, combo, vote, ready |
+| `pos` | client → all | own position, facing, walking, and current channel (12 Hz, 2 Hz when idle) |
+| `chat` | client → all | proximity chat. Clients only show bubbles from people within ~12 tiles. |
+| `priv/<id>` | host → one | secret agenda, intel, NPC replies, toasts, alliance proposals |
+
+- **Movement is client-owned.** You move instantly with no input lag, and other players are drawn from a ~110 ms interpolation buffer, so they look smooth at 12 updates a second.
+- **Everything that matters is host-owned.** Claims, abilities, tension, NPC effects, votes and scoring all go through `act()` on the host. The host checks the sender's last reported position (with some slack) before accepting anything that needs proximity.
+- **Hidden information** (agendas, intel, ballots, who really sabotaged what) lives in the host's `Secret` object. `publicView()` strips it before broadcasting, and private details go only to `priv/<id>`.
+- **NPCs cost no bandwidth.** Their paths are a pure function of time since the game started, so every client computes the same positions.
+- **Timers** are host-owned. Clients correct their countdowns for clock offset. Intro, results and council advance early once everyone is ready or has voted.
+- **Late joiners and reloads** get the retained `lobby` and `state` immediately.
 
 ## Transports (`src/net/transport.ts`)
 
-| Transport | Used when | Notes |
+| Transport | URL | Notes |
 | --- | --- | --- |
-| `MqttTransport` | Default online play | Public MQTT relays over `wss://` (EMQX, HiveMQ, Mosquitto, tried in order). No accounts, no server of ours. |
-| `LocalTransport` | `?net=local` | BroadcastChannel between tabs of one browser. Handy for solo testing. |
-| `OfflineTransport` | Solo vs AI | Loops messages back locally. |
-
-Every transport implements the same three methods (`connect`, `publish`, `close`), so moving to a dedicated service (PartyKit, Ably, a small Node relay) is a one-file change.
+| `MqttTransport` | default | Public MQTT relays over `wss://` (EMQX, HiveMQ, tried in order). No accounts and no server of ours. Invite links pin the relay. |
+| `MqttTransport` | `?broker=ws://host:port` | Your own relay, for example `npm run relay:local` → `ws://localhost:8899`. |
+| `LocalTransport` | `?net=local` | BroadcastChannel between tabs of one browser. |
+| `OfflineTransport` | "Try it alone" | Loops back locally. |
 
 ## Testing
 
-`npm run relay:local` starts a real MQTT broker locally. `npm run test:mp` then drives three separate browser players through a whole game against it. It checks that every phase transition reaches everyone, and that all three end with identical state.
+```bash
+npm run test:mp
+```
 
-## Limits of v0.3 (and what to do next)
+This starts the local relay and dev server if they aren't running. Then three separate Chromium contexts play a full game against the relay: lobby, character select, intro skip, claims, sabotage, NPC dialogue with an ability-gated option, private intel, an alliance, proximity chat, two councils (one with an accusation), chapter two, the ending and the scoreboard. Set `SHOTS=/some/dir` to save screenshots.
 
-- **Public relays are best-effort.** They're free and shared, with no uptime promise. They're fine for playtests and class demos. For a real launch, run our own relay and point the transport at it.
-- **The game ends if the host leaves.** Next step: host migration (any client already has the latest public state; the hidden pending choices would be re-collected).
-- **No authentication.** Anyone with the room code can join an open lobby. Rooms are short-lived and carry no personal data, but private rooms would need a server.
-- **Chat is quick-chat only** (preset lines, public or whispered). Free text would need moderation.
+## Limits, and what to do about them
+
+- **Public relays are best-effort**: free, shared, with no uptime promise. They're fine for playtests and class demos. For anything bigger, run your own relay (the `aedes` one in `scripts/local-relay.cjs` deploys as-is on Fly.io, Render or Railway) and open the game with `?broker=wss://your-relay`.
+- **Secrecy is honest but not tamper-proof.** Private topics are only *addressed* to one player. On a public relay, someone with devtools could subscribe to another player's `priv/` topic. Real secrecy needs a relay that enforces topic permissions per client, or an authoritative server (PartyKit, Colyseus or a small Node WebSocket server). Because the rules are already isolated in `sim/rules.ts`, moving them server-side is mostly a transport change.
+- **If the host leaves, the game stops.** Host migration is the next networking step.
+- No accounts and no moderation. Chat is proximity-only and capped at 90 characters.

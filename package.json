@@ -1,8 +1,8 @@
 {
   "name": "elysium-space-sovereignty",
   "private": true,
-  "version": "0.3.0",
-  "description": "ELYSIUM: a grand-strategy, multiplayer pixel-art game about a shared sky. Five powers, four crises, a thousand years.",
+  "version": "0.4.0",
+  "description": "ELYSIUM: a multiplayer pixel-art RPG on a spaceship. 3–5 players, four characters with real abilities, NPCs, secret agendas, council votes. About five minutes.",
   "type": "module",
   "scripts": {
     "dev": "vite",

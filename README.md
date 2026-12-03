@@ -1,81 +1,63 @@
 # ELYSIUM
 
-*Sovereignty in a shared sky. A grand-strategy, multiplayer pixel-art game.*
+*A council in the dark. A multiplayer pixel-art RPG on a spaceship.*
 
 > **How can we keep space peaceful when countries depend on it for military and national security?**
 
-Five powers share one solar system and one web of satellites, the **Lattice**, which guides every ship and carries every voice. It was built to keep everyone safe. Anything that can keep you safe can also be aimed.
+3–5 players walk around the starship *Elysium* as four characters with different abilities. You claim sectors of space from consoles on the ship, talk to the crew, make and break alliances, sabotage each other, and meet in the council chamber to vote when the bell rings. Whoever controls the most space at the end wins. Everyone shares the tension meter, though, and if it reaches 100 everyone loses.
 
-You lead one of those powers through one decade. Then the game jumps **a thousand years** ahead to show what everyone did with it.
+About **5 minutes** per game: a cinematic intro, two chapters each with a council vote and a cutscene, then an ending cinematic and a scoreboard. All pixel art and sound is generated in code.
 
-**Play:** https://space-game-swart-kappa.vercel.app
-
-- **2–5 players online** (room codes, no accounts), or **solo vs 4 AI powers**
-- **Grand strategy:** credits, influence, fleets, trust, pacts, sabotage, strikes, and a global tension meter
-- **Interactive story:** four crises where everyone answers *in secret* and the outcome depends on what *everyone* chose
-- **8 possible futures**, a sovereignty scoreboard, and each power's legacy written by history
-- About **6 minutes** per game. Every pixel and sound is generated in code.
+> The story in `src/content/scenario.ts` is a **placeholder**. The script wasn't in the material we received. It's kept short and structured so the real script can replace it without code changes. See [docs/REHAUL_PLAN.md](docs/REHAUL_PLAN.md).
 
 ![Title](docs/screenshots/title.png)
-![Choose a power](docs/screenshots/factions.png)
-![Command phase](docs/screenshots/command.png)
-![Multiplayer, with quick-chat diplomacy](docs/screenshots/multiplayer.png)
-![An unknown fleet at Europa](docs/screenshots/europa.png)
-![Mire](docs/screenshots/mire.png)
-![Twelve seconds](docs/screenshots/launch.png)
-![Year 3300](docs/screenshots/ending.png)
+![Lobby and character select](docs/screenshots/lobby.png)
+![Exploring the ship](docs/screenshots/ship.png)
+![Per-character NPC dialogue](docs/screenshots/dialogue.png)
+![Council ballot](docs/screenshots/council.png)
+![Chapter result cutscene](docs/screenshots/result.png)
+![Scoreboard](docs/screenshots/scoreboard.png)
 
 ---
 
 ## How a game works
 
 ```
-INTRO ─▶ CRISIS 1 ─▶ COMMAND ─▶ CRISIS 2 ─▶ COMMAND ─▶ CRISIS 3 ─▶ COMMAND ─▶ CRISIS 4 ─▶ +1000 YEARS
+INTRO ─▶ CHAPTER 1 (explore 90s) ─▶ COUNCIL ─▶ cutscene ─▶ CHAPTER 2 (explore 70s) ─▶ COUNCIL ─▶ cutscene ─▶ ENDING + scoreboard
 ```
 
-| Phase | What you do |
+| | |
 | --- | --- |
-| **Crisis** | A shared dilemma: an unknown fleet, the Lattice's targeting keys, Mire's ocean, a missile launch. Everyone picks an answer in secret. Then *The System Answered* reveals every power's choice, and each power's media reports it its own way. |
-| **Command** | Give **two orders**, then turn the **TRANSMIT** knob. Everyone's orders resolve at the same time. |
-| **+1000 years** | The shared future (who holds the sky, what happened to Mire, the Foundry, Luna, the Sela), the ending, the sovereignty scoreboard and each power's legacy. |
+| **Explore** | Walk the ship (WASD / arrows). Nine rooms, each with a purpose. Five consoles each control a **sector of space**: hold **E** at one to claim it. Held sectors earn **Control** every second. |
+| **Abilities** | **1 / 2 / 3** use your character's abilities, and **4** uses a team-up power. Each one is a real mechanic: overpower a console, shield yourself, hack the archive door, build a booster, repair sabotage, disguise yourself, sabotage a rival's console, and so on. |
+| **NPCs** | 22 crew members wander the ship. What they say depends on which character you're playing, and ability-gated options (Intimidate, Hack, Befriend, Negotiate, Manipulate) get you intel, support or favours. |
+| **Social** | **E** on another player lets you offer an alliance, and an alliance unlocks a combined power. **Enter** opens proximity chat: only people near you see your speech bubble. **J** opens your journal (secret agenda, abilities, intel). |
+| **Hidden** | Everyone has a **secret agenda** worth bonus Control. Sabotage is anonymous unless a camera, Mop the janitor or the security log catches you. |
+| **Council** | A secret ballot. Some options appear only for certain characters or for players who found the right intel. You can also **accuse** someone. If the evidence holds, they lose Control, and if it doesn't, the accusers lose Control. |
+| **Tension** | Grabbing, overpowering and sabotage raise it, and diplomacy lowers it. If it reaches 100, there's a breach and the game ends for everyone. |
 
-**Orders**
+### The characters
 
-| Order | Cost | Effect |
+| | Strong at | Abilities |
 | --- | --- | --- |
-| EXPAND | 1₵ | +2 influence on a world you can reach |
-| FORTIFY | 2₵ | Station a fleet. Counts double, but raises tension and worries neighbours. |
-| TRADE | free | Credits for both sides, and more if they trade back |
-| PACT | free | Non-aggression, but only if they offer one back the same turn |
-| SABOTAGE | 2₵ | Erode everyone else's influence on a world. Secret, unless the sky can see you. |
-| STRIKE | 3₵ | Destroy every other fleet on a world. It scars the world permanently and raises tension by 3. |
+| **Vera**, the Fighter | Military conflicts, territorial disputes | Overpower · Shield · Intimidate |
+| **Milo**, the Smart One | Technical emergencies, discoveries | Hack · Invent · Repair |
+| **Sol**, the Friendly One | Negotiations, civilian crises | Befriend · Unite · Negotiate |
+| **Nix**, the Deceptive One | Political scandals, secret deals | Disguise · Sabotage · Manipulate |
 
-A world belongs to whoever has the most influence plus fleets there (fleets count double). Controlled worlds pay credits every round. **At tension 10, somebody fires whether they meant to or not.**
-
-## The powers
-
-![The cast](docs/screenshots/cast.png)
-
-| Power | Species | Leader |
-|---|---|---|
-| **The Concord** | Humans | Director Ines Varga |
-| **The Mirrow** | Amphibian choir-folk | Oru, Elder of the Shallows |
-| **Vanta** | Augmented humans, surveillance state | Admiral Halloran |
-| **Halcyon Extraction** | The Aurel (gold-crested) | Chairman Quill |
-| **The Drift** | Gas-giant medusae | Lumen-of-Many |
-
-KITE, the Lattice's caretaker AI, narrates. The Sela, moth-winged refugees, are the strangers who arrive in the first crisis.
+Each chapter scales every character's Control by the advantage table on the character sheet (High ×1.5 / Medium ×1 / Low ×0.6).
 
 ---
 
-## Running it locally
+## Running it
 
 You need **Node.js 18+**.
 
 ```bash
-git clone https://github.com/Emmalee06/space-game.git
-cd space-game
 npm install
+```
+
+```bash
 npm run dev
 ```
 
@@ -85,39 +67,44 @@ Then open http://localhost:5173.
 | --- | --- |
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` | Type-check and build into `dist/` |
-| `npm test` | Rules tests: hundreds of full games, determinism, and reachability of every ending |
-| `npm run relay:local` | Start a local multiplayer relay on `ws://localhost:8899` |
-| `npm run test:mp` | Three browser players play a full online game against the local relay (needs `dev` and `relay:local` running) |
+| `npm test` | Rules tests: privacy, abilities, dialogue gating, councils, endings, and 300 random 1–5 player games |
+| `npm run relay:local` | Local multiplayer relay on `ws://localhost:8899` |
+| `npm run test:mp` | **Three real browsers play a whole game** against the local relay (starts the relay and dev server if needed; about 4 minutes) |
 
-**Testing multiplayer yourself:**
-- Open several windows with `?broker=ws://localhost:8899` while `npm run relay:local` is running.
-- Or, with no relay at all, use `?net=local` to play between tabs of the same browser.
+### Testing multiplayer yourself
 
-**Dev tools:** `?gallery` shows every portrait. `?scene=map` (or `galaxy`, `europa`, `orbit`, `mire`, `mire:drained`, `launch`, `future`, `jump`) previews a single scene.
+1. Run `npm run relay:local` in one terminal and `npm run dev` in another.
+2. Open `http://localhost:5173/?broker=ws://localhost:8899` in 3–5 windows. Use separate browser profiles or private windows so each window gets its own player.
+3. One window clicks **Host a game**, and the others type the room code and click **Join** (or use **Copy invite link**).
+
+You can also skip the relay and open several tabs of the same browser with `?net=local`, which uses a BroadcastChannel between tabs. **Try it alone** plays offline.
+
+Without `?broker=`, the game connects through public MQTT relays over secure WebSockets, so players on different machines can play with no server of our own. See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
 ## Deploying
 
-The project is set up for Vercel:
+It's a static site, already set up for Vercel:
 
 ```bash
 npx vercel deploy --prod
 ```
 
-Multiplayer needs no server of our own: players connect through public MQTT relays over secure WebSockets (see [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
+No environment variables are needed. For private matches (where hidden information can't be read from the relay by a player with devtools) and for reliability, run your own relay. See [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
 ## Project layout
 
 ```
 src/
-  game/     the rules: pure, deterministic, host-authoritative (no DOM)
-            types, factions, map, orders, events (the four crises), ai, game (phases), future (endings, scores)
-  net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state sync, chat)
-  art/      procedural pixel art: palette, sky, planets, ships, characters, frame (the console bezel),
-            scenes/ (map, space events, Mire)
-  engine/   stage (canvas, scaling, transitions), paint (pixel primitives), audio (procedural WebAudio), tween, noise
-  ui/       app (title, lobby), hud (console panels, buttons, dialogue), gameView (phase presentation)
-tests/      rules tests
-scripts/    local relay + multiplayer end-to-end test
+  content/   data only: characters & abilities, NPCs & dialogue, scenario (chapters, ballots, agendas, endings)
+  world/     the ship map: rooms, doors, consoles, objects, collision
+  sim/       host-authoritative rules (pure, no DOM, unit-tested) and shared types
+  net/       transport (MQTT / tabs / offline) and room (lobby, positions, referee, private messages, chat)
+  client/    in-game view (movement, camera, interaction, rendering) and cutscenes
+  art/       procedural pixel art: ship interior, character & NPC sprites, sky, planets, ships
+  engine/    full-screen pixel renderer, paint primitives, audio, noise
+  ui/        title, lobby & character select, HUD, dialogue, council, scoreboard
+tests/       rules tests
+scripts/     local relay, multiplayer end-to-end test
 ```
 
-More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) · [docs/AI.md](docs/AI.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
+More: [docs/REHAUL_PLAN.md](docs/REHAUL_PLAN.md) (audit, architecture, open questions) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) · [docs/ROADMAP.md](docs/ROADMAP.md)

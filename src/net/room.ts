@@ -1,31 +1,38 @@
-import { act, createGame, publicView, start, tick, type Action } from '../game/game';
-import type { FactionId, GameState } from '../game/types';
-import { FACTION_IDS } from '../game/types';
-import type { Channel, Transport } from './transport';
+import { CHAR_IDS, type CharId } from '../content/characters';
+import { act, createGame, publicView, tick, type Host } from '../sim/rules';
+import type { Action, GameState, PrivMsg } from '../sim/types';
+import type { Transport } from './transport';
 
 /**
- * A Room is one game session. One player is the HOST: their browser runs the
- * rules (src/game) and broadcasts state. Everyone else sends Actions "up" and
- * renders what comes back. If the host leaves, the room ends (v1).
+ * A Room is one game session.
  *
- * Messages are small JSON objects on four channels:
- *   up    : client → host   (hello, pick, ready-up, game actions, pings)
- *   lobby : host → all      (players, factions, settings) [retained]
- *   state : host → all      (public GameState + host clock) [retained]
- *   chat  : all → all       (quick-chat for diplomacy)
+ * One player is the HOST: their browser runs the rules (src/sim) and
+ * broadcasts state. Everyone sends Actions "up" and renders what comes back.
+ * Movement is different: every client owns its own position and broadcasts
+ * it on `pos` ~12 times a second, so walking never waits for the network.
+ *
+ * Topics:
+ *   up         client → host   hello / pick / ping / act / bye
+ *   lobby      host → all      players + characters   [retained]
+ *   state      host → all      public GameState        [retained]
+ *   pos        all → all       {id,x,y,d,m,c}          [fast]
+ *   chat       all → all       proximity speech bubbles
+ *   priv/<id>  host → one      agenda, intel, NPC replies, proposals
  */
 
-export interface LobbyPlayer { id: string; name: string; faction: FactionId | null; seen: number }
-export interface Lobby { host: string; players: LobbyPlayer[]; started: boolean; room: string }
+export interface LobbyPlayer { id: string; name: string; char: CharId | null; alt: boolean; seen: number }
+export interface Lobby { v: 4; host: string; room: string; players: LobbyPlayer[]; started: boolean }
 
 export type UpMsg =
   | { t: 'hello'; id: string; name: string }
-  | { t: 'pick'; id: string; faction: FactionId }
+  | { t: 'pick'; id: string; char: CharId }
   | { t: 'ping'; id: string }
   | { t: 'act'; id: string; action: Action }
   | { t: 'bye'; id: string };
 
-export interface ChatMsg { from: string; fromFaction: FactionId | null; to: FactionId | null; text: string; at: number }
+/** Position packet. c = what they're doing (channel kind + progress) for others to see. */
+export interface PosMsg { id: string; x: number; y: number; d: number; m: 0 | 1; c?: [string, number]; at: number }
+export interface ChatMsg { id: string; text: string; x: number; y: number; at: number }
 
 export const MIN_PLAYERS = 1;
 export const MAX_PLAYERS = 5;
@@ -34,38 +41,60 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
+interface Sample { t: number; x: number; y: number; d: number; m: boolean; c?: [string, number] }
+
 export class Room {
   readonly id = newId();
   lobby: Lobby;
   state: GameState | null = null;
+  host: Host | null = null;
   /** host clock minus local clock */
   clockOffset = 0;
-  chat: ChatMsg[] = [];
   error: string | null = null;
+
+  // Private inbox
+  agenda = '';
+  intel: { id: string; title: string; text: string }[] = [];
+  toasts: string[] = [];
+  proposals: string[] = [];
+  combos: { partner: string; combo: string }[] = [];
+  private replies = new Map<number, (lines: string[]) => void>();
+  private reqSeq = 1;
+
+  // Real-time
+  others = new Map<string, Sample[]>();
+  bubbles: ChatMsg[] = [];
+
   private listeners = new Set<() => void>();
+  private privListeners = new Set<(m: PrivMsg) => void>();
   private timers: number[] = [];
-  private lastStateSeq = 0;
+  private lastPush = 0;
+  private seen = new Map<string, number>();
 
   constructor(readonly transport: Transport, readonly code: string, readonly isHost: boolean, public name: string) {
-    this.lobby = { host: isHost ? this.id : '', players: [], started: false, room: code };
+    this.lobby = { v: 4, host: isHost ? this.id : '', room: code, players: [], started: false };
   }
 
   on(fn: () => void) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  listenPriv(fn: (m: PrivMsg) => void) { this.privListeners.add(fn); return () => this.privListeners.delete(fn); }
   private emit() { this.listeners.forEach((f) => f()); }
 
   get me(): LobbyPlayer | undefined { return this.lobby.players.find((p) => p.id === this.id); }
-  get myFaction(): FactionId | null { return this.me?.faction ?? null; }
   hostNow() { return Date.now() + this.clockOffset; }
 
   async join() {
-    await this.transport.connect(this.code, (ch, msg) => this.onMessage(ch, msg));
+    const topics = ['lobby', 'state', 'pos', 'chat', `priv/${this.id}`];
+    if (this.isHost) topics.push('up');
+    await this.transport.connect(this.code, topics, (t, m) => this.onMessage(t, m));
     if (this.isHost) {
-      this.lobby.players.push({ id: this.id, name: this.name, faction: null, seen: Date.now() });
+      this.lobby.players.push({ id: this.id, name: this.name, char: null, alt: false, seen: Date.now() });
       this.pushLobby();
-      // Host loop: prune silent players in the lobby, advance timed phases.
-      this.timers.push(window.setInterval(() => this.hostTick(), 500));
+      this.timers.push(window.setInterval(() => this.hostTick(), 100));
     } else {
       this.up({ t: 'hello', id: this.id, name: this.name });
+      // Keep saying hello until the host lists us (messages can race the subscription).
+      const retry = window.setInterval(() => { if (this.me) clearInterval(retry); else this.up({ t: 'hello', id: this.id, name: this.name }); }, 1500);
+      this.timers.push(retry);
     }
     this.timers.push(window.setInterval(() => this.up({ t: 'ping', id: this.id }), 3000));
   }
@@ -78,28 +107,66 @@ export class Room {
 
   // ---- client API ----------------------------------------------------------
 
-  pick(faction: FactionId) { this.up({ t: 'pick', id: this.id, faction }); }
+  pick(char: CharId) { this.up({ t: 'pick', id: this.id, char }); }
   send(action: Action) { this.up({ t: 'act', id: this.id, action }); }
-  say(text: string, to: FactionId | null) {
-    this.transport.publish('chat', { from: this.name, fromFaction: this.myFaction, to, text, at: Date.now() } satisfies ChatMsg);
+
+  /** Send an NPC/object request and wait for the host's reply lines. */
+  ask(action: Extract<Action, { req: number }>): Promise<string[]> {
+    const req = this.reqSeq++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.replies.delete(req); resolve(['(No answer. The line crackles.)']); }, 4000);
+      this.replies.set(req, (l) => { clearTimeout(timer); resolve(l); });
+      this.send({ ...action, req });
+    });
+  }
+
+  sendPos(x: number, y: number, d: number, moving: boolean, c?: [string, number]) {
+    const msg: PosMsg = { id: this.id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, d, m: moving ? 1 : 0, at: this.hostNow() };
+    if (c) msg.c = [c[0], Math.round(c[1] * 100) / 100];
+    if (this.host) this.host.pos[this.id] = { x, y, dir: d, moving, at: msg.at };
+    this.transport.publish('pos', msg, { fast: true });
+  }
+
+  say(text: string, x: number, y: number) {
+    const clean = text.replace(/\s+/g, ' ').trim().slice(0, 90);
+    if (clean) this.transport.publish('chat', { id: this.id, text: clean, x, y, at: Date.now() } satisfies ChatMsg);
+  }
+
+  /** Interpolated position of another player, rendered ~110ms in the past. */
+  sampleOther(id: string, now = performance.now()): Sample | null {
+    const buf = this.others.get(id);
+    if (!buf?.length) return null;
+    const t = now - 110;
+    if (t <= buf[0].t) return buf[0];
+    for (let i = buf.length - 1; i >= 0; i--) {
+      if (buf[i].t <= t) {
+        const a = buf[i], b = buf[i + 1];
+        if (!b) return a;
+        const k = (t - a.t) / Math.max(1, b.t - a.t);
+        return { ...b, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+      }
+    }
+    return buf[buf.length - 1];
   }
 
   private up(m: UpMsg) {
-    if (this.isHost) this.handleUp(m); // host handles its own messages directly
+    if (this.isHost) this.handleUp(m);
     else this.transport.publish('up', m);
   }
 
   // ---- host ----------------------------------------------------------------
 
-  /** Host only: begin the game with the current lobby. */
-  startGame(timed: boolean) {
+  /** Host only: begin the game with everyone who has picked a character. */
+  startGame() {
     if (!this.isHost) return;
-    const seats = this.lobby.players.filter((p) => p.faction).map((p) => ({ faction: p.faction!, playerId: p.id, name: p.name }));
-    this.state = createGame(seats, Math.floor(Math.random() * 2 ** 31), timed);
-    start(this.state, Date.now());
+    const seats = this.lobby.players.filter((p) => p.char).map((p) => ({ id: p.id, name: p.name, char: p.char!, alt: p.alt }));
+    if (!seats.length) return;
+    this.host = createGame(seats, Date.now());
+    this.state = publicView(this.host);
     this.lobby.started = true;
     this.pushLobby();
-    this.pushState();
+    this.pushState(true);
+    this.flushPriv();
   }
 
   private hostTick() {
@@ -110,80 +177,131 @@ export class Room {
       if (this.lobby.players.length !== before) this.pushLobby();
       return;
     }
-    if (!this.state) return;
-    // A player who vanishes mid-game is replaced by the AI after 20s.
-    let changed = false;
-    for (const seat of this.state.seats) {
-      const p = this.lobby.players.find((x) => x.id === seat.playerId);
-      if (seat.playerId && seat.playerId !== this.id && (!p || now - p.seen > 20_000)) {
-        seat.playerId = null; seat.name += ' (AI)'; changed = true;
-      }
+    const h = this.host;
+    if (!h) return;
+    for (const p of h.pub.players) {
+      const seen = p.id === this.id ? now : this.seen.get(p.id) ?? now;
+      const connected = now - seen < 15_000;
+      if (connected !== p.connected) { p.connected = connected; h.dirty = true; }
     }
-    if (tick(this.state, now) || changed) this.pushState();
+    tick(h, now);
+    this.pushState();
+    this.flushPriv();
   }
 
   private handleUp(m: UpMsg) {
     if (!this.isHost) return;
     const now = Date.now();
+    this.seen.set(m.id, now);
     let p = this.lobby.players.find((x) => x.id === m.id);
     if (p) p.seen = now;
     switch (m.t) {
       case 'hello':
         if (!p && !this.lobby.started && this.lobby.players.length < MAX_PLAYERS) {
-          p = { id: m.id, name: m.name.slice(0, 16) || 'Player', faction: null, seen: now };
+          p = { id: m.id, name: (m.name || 'Player').slice(0, 14), char: null, alt: false, seen: now };
           this.lobby.players.push(p);
         }
         this.pushLobby();
-        if (this.state) this.pushState();
+        if (this.host) this.pushState(true);
         break;
-      case 'pick':
-        if (p && !this.lobby.started && !this.lobby.players.some((x) => x.faction === m.faction && x.id !== m.id)) { p.faction = m.faction; this.pushLobby(); }
-        break;
-      case 'act': {
-        if (!this.state || !p?.faction) return;
-        const seat = this.state.seats.find((s) => s.faction === p!.faction);
-        if (seat?.playerId !== p.id) return;
-        if (act(this.state, p.faction, m.action, now)) this.pushState();
+      case 'pick': {
+        if (!p || this.lobby.started || !CHAR_IDS.includes(m.char)) return;
+        const taken = new Set(this.lobby.players.filter((x) => x.id !== m.id && x.char).map((x) => x.char!));
+        const allTaken = CHAR_IDS.every((c) => taken.has(c));
+        if (taken.has(m.char) && !allTaken) return; // unique until all four are taken
+        p.char = m.char;
+        p.alt = taken.has(m.char);
+        this.pushLobby();
         break;
       }
+      case 'act':
+        if (!this.host) return;
+        act(this.host, m.id, m.action, now);
+        this.pushState();
+        this.flushPriv();
+        break;
       case 'bye':
         if (!this.lobby.started) { this.lobby.players = this.lobby.players.filter((x) => x.id !== m.id); this.pushLobby(); }
-        else if (p) p.seen = 0;
+        else this.seen.set(m.id, 0);
+        break;
+      case 'ping':
         break;
     }
   }
 
-  private pushLobby() { this.transport.publish('lobby', this.lobby, true); }
-  private pushState() {
-    if (!this.state) return;
-    this.lastStateSeq++;
-    this.transport.publish('state', { seq: this.lastStateSeq, at: Date.now(), host: this.id, state: publicView(this.state) }, true);
+  private pushLobby() { this.transport.publish('lobby', this.lobby, { retain: true }); }
+
+  private pushState(force = false) {
+    const h = this.host;
+    if (!h) return;
+    const now = Date.now();
+    if (!force && (!h.dirty || now - this.lastPush < 150)) return;
+    h.dirty = false;
+    this.lastPush = now;
+    this.transport.publish('state', { host: this.id, at: now, state: publicView(h) }, { retain: true });
+  }
+
+  private flushPriv() {
+    const h = this.host;
+    if (!h) return;
+    for (const { to, msg } of h.out.splice(0)) {
+      if (to === this.id) this.onPriv(msg);
+      else this.transport.publish(`priv/${to}`, msg);
+    }
   }
 
   // ---- all -----------------------------------------------------------------
 
-  private onMessage(ch: Channel, msg: unknown) {
-    if (ch === 'up') { this.handleUp(msg as UpMsg); if (this.isHost) this.emit(); return; }
-    if (ch === 'lobby') {
-      const l = msg as Lobby;
-      if (this.isHost) { this.emit(); return; } // host owns the lobby; just refresh its UI
-      if (l.room !== this.code) return;
-      this.lobby = l;
-    } else if (ch === 'state') {
-      const m = msg as { seq: number; at: number; host: string; state: GameState };
-      if (this.isHost) { this.emit(); return; }
-      if (m.host !== this.lobby.host && this.lobby.host) return;
-      this.clockOffset = m.at - Date.now();
-      this.state = m.state;
-    } else if (ch === 'chat') {
+  private onPriv(m: PrivMsg) {
+    switch (m.t) {
+      case 'agenda': this.agenda = m.text; break;
+      case 'intel': if (!this.intel.some((i) => i.id === m.id)) this.intel.push({ id: String(m.id), title: m.title, text: m.text }); break;
+      case 'reply': { const r = this.replies.get(m.req); this.replies.delete(m.req); r?.(m.lines); break; }
+      case 'toast': this.toasts.push(m.text); break;
+      case 'proposal': if (!this.proposals.includes(m.from)) this.proposals.push(m.from); break;
+      case 'combo': this.combos.push({ partner: m.partner, combo: m.combo }); break;
+    }
+    this.privListeners.forEach((f) => f(m));
+    this.emit();
+  }
+
+  private onMessage(topic: string, msg: unknown) {
+    if (topic === 'up') { this.handleUp(msg as UpMsg); return; }
+    if (topic === 'pos') {
+      const p = msg as PosMsg;
+      if (p.id === this.id) return;
+      this.seen.set(p.id, Date.now());
+      if (this.host) this.host.pos[p.id] = { x: p.x, y: p.y, dir: p.d, moving: !!p.m, at: p.at };
+      let buf = this.others.get(p.id);
+      if (!buf) this.others.set(p.id, (buf = []));
+      const t = performance.now();
+      buf.push({ t, x: p.x, y: p.y, d: p.d, m: !!p.m, c: p.c });
+      while (buf.length > 2 && buf[1].t < t - 1000) buf.shift();
+      return;
+    }
+    if (topic === 'chat') {
       const c = msg as ChatMsg;
-      if (c.to && c.to !== this.myFaction && c.fromFaction !== this.myFaction) return; // whispers
-      this.chat.push(c);
-      if (this.chat.length > 40) this.chat.shift();
+      this.bubbles.push({ ...c, at: performance.now() });
+      if (this.bubbles.length > 20) this.bubbles.shift();
+      this.emit();
+      return;
+    }
+    if (topic === `priv/${this.id}`) { this.onPriv(msg as PrivMsg); return; }
+    if (topic === 'lobby') {
+      const l = msg as Lobby;
+      if (this.isHost || l.v !== 4 || l.room !== this.code) { this.emit(); return; }
+      this.lobby = l;
+    } else if (topic === 'state') {
+      const m = msg as { host: string; at: number; state: GameState };
+      if (this.isHost) { this.emit(); return; } // the host renders its live state, not the echo
+      if (this.lobby.host && m.host !== this.lobby.host) return;
+      // Smooth the clock estimate; jumps would make timers flicker.
+      const off = m.at - Date.now();
+      this.clockOffset = this.state ? this.clockOffset * 0.8 + off * 0.2 : off;
+      this.state = m.state;
     }
     this.emit();
   }
 }
 
-export const takenFactions = (l: Lobby) => new Set(l.players.map((p) => p.faction).filter(Boolean) as FactionId[]);
-export const freeFactions = (l: Lobby) => FACTION_IDS.filter((f) => !takenFactions(l).has(f));
+export const takenChars = (l: Lobby) => new Set(l.players.map((p) => p.char).filter(Boolean) as CharId[]);

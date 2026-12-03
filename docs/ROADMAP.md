@@ -1,19 +1,20 @@
 # Roadmap
 
-## v0.3: grand strategy + multiplayer ✅
-- [x] Online rooms: 4-letter codes, lobby, 2–5 players, host-authoritative state sync, AI for empty seats and dropouts
-- [x] Secret simultaneous choices; "The System Answered" reveal; quick-chat diplomacy and whispers
-- [x] Strategy layer: 9 worlds, influence and fleets, credits, trust, pacts, sabotage, strikes, tension, the Lattice
-- [x] Four crises rewritten as N-player dilemmas; 8 endings; sovereignty scoreboard and legacies
-- [x] Finer pixel art (480×270) inside a painted console bezel; 7 new portraits; new species (Drift, Sela)
-- [x] Tests: hundreds of full rule games; a 3-player end-to-end online test against a real MQTT relay
+## v0.4: the ship ✅
+- [x] Full-screen pixel renderer; TV frame removed
+- [x] Real-time multiplayer for 3–5 players: lobby, character select, movement sync, interpolation, proximity chat
+- [x] Four playable characters with 12 working abilities and 6 team-up powers
+- [x] A nine-room ship where each room has a purpose; five sector consoles; a restricted archive
+- [x] 22 NPCs with per-character dialogue and ability-gated options
+- [x] Secret agendas, anonymous sabotage, camera log and witnesses, accusations
+- [x] Council secret ballots; intro, chapter and ending cutscenes; scoreboard; ~5 minutes
+- [x] Rules tests and a 3-browser end-to-end test against a real relay
 
 ## Next
-- [ ] Host migration, so the game survives the host leaving
-- [ ] Our own relay (or PartyKit/Ably) for reliability; private rooms
-- [ ] More crises per game, drawn from a larger pool, so replays differ
-- [ ] Order animations on the map (fleets flying along lanes, influence pulses)
-- [ ] Balance pass using AI-vs-AI tournaments
-- [ ] LLM chronicle and diplomat voices (see `AI.md`)
-- [ ] Accessibility: text speed, reduced motion, colour-blind-safe faction markers
-- [ ] Mobile layout polish (it works in landscape; it could be nicer)
+- [ ] **Replace the placeholder story with the official script** (`src/content/scenario.ts`, `npcs.ts`)
+- [ ] Resolve the naming questions in the character sheet (Milo/Mimi, Sol/Juno, Nix's pronouns); a fifth playable character
+- [ ] Our own relay with per-client topic permissions (real secrecy) and host migration
+- [ ] Hand-drawn sprite pass, if the art team wants to replace the procedural sprites (sprites are 28×36, 4 directions × 4 frames)
+- [ ] Sound pass: per-room ambience, footsteps
+- [ ] Touch controls and a mobile layout
+- [ ] Accessibility: text speed, reduced motion, colour-blind-safe player colours

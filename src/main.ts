@@ -1,20 +1,7 @@
 import './styles.css';
-import { Stage } from './engine/stage';
+import { Screen } from './engine/screen';
 import { App } from './ui/app';
 
-const stage = new Stage(document.getElementById('app')!);
-const q = new URLSearchParams(location.search);
-
-async function boot() {
-  // Dev tools: ?gallery shows every portrait, ?scene=<id> previews one scene.
-  if (q.has('gallery') || q.get('scene')) {
-    const dev = await import('./dev/gallery');
-    if (q.has('gallery')) dev.gallery(stage);
-    else dev.previewScene(stage, q.get('scene')!);
-    return;
-  }
-  const app = new App(stage);
-  app.title();
-  (window as unknown as { elysium: App }).elysium = app;
-}
-void boot();
+const screen = new Screen(document.getElementById('app')!);
+const app = new App(screen);
+app.title();
