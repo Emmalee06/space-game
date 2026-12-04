@@ -39,7 +39,7 @@ export const ROOMS: RoomDef[] = [
   { id: 'bridge', name: 'Command Bridge', x: COL.c, y: ROW.top, w: COLW.c, h: 7, floor: 'dark', light: '#7997e6', blurb: 'The helm. The window is bigger than it needs to be.' },
   { id: 'observation', name: 'Observation Deck', x: COL.r, y: ROW.top, w: COLW.r, h: 7, floor: 'gloss', light: '#caa9f3', blurb: 'Quiet. The stars look closer than they should.' },
   { id: 'engineering', name: 'Engineering', x: COL.l, y: ROW.mid, w: COLW.l, h: 8, floor: 'grate', light: '#ffa860', blurb: 'Warm, loud, and the only room that smells like anything.' },
-  { id: 'council', name: 'Council Chamber', x: COL.c, y: ROW.mid, w: COLW.c, h: 8, floor: 'carpet', light: '#b37ad4', blurb: 'Five seats. The table was built for more.' },
+  { id: 'council', name: 'Council Chamber', x: COL.c, y: ROW.mid, w: COLW.c, h: 8, floor: 'carpet', light: '#b37ad4', blurb: 'Four seats, and room for whoever turns up.' },
   { id: 'research', name: 'Research Lab', x: COL.r, y: ROW.mid, w: COLW.r, h: 8, floor: 'tile', light: '#8cf0c8', blurb: 'Samples from worlds nobody has agreed who owns.' },
   { id: 'quarters', name: 'Crew Quarters', x: COL.l, y: ROW.bot, w: COLW.l, h: 7, floor: 'wood', light: '#ffc46a', blurb: 'Bunks, a vending machine, and people who know things.' },
   { id: 'security', name: 'Security', x: COL.c, y: ROW.bot, w: COLW.c, h: 7, floor: 'dark', light: '#ff6a7a', blurb: 'The cameras see most of the ship. Most.' },
@@ -83,6 +83,20 @@ for (const r of ROOMS) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x
 for (const d of DOORS) for (let y = d.y; y < d.y + d.h; y++) for (let x = d.x; x < d.x + d.w; x++) grid[y * MAP_W + x] = d.locked ? 3 : 2;
 
 export const cell = (tx: number, ty: number) => (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H ? 0 : grid[ty * MAP_W + tx]);
+/** Which door a tile belongs to. */
+const doorAt = new Map<number, string>();
+for (const d of DOORS) for (let y = d.y; y < d.y + d.h; y++) for (let x = d.x; x < d.x + d.w; x++) doorAt.set(y * MAP_W + x, d.id);
+export const doorIdAt = (tx: number, ty: number) => doorAt.get(ty * MAP_W + tx) ?? null;
+export const DOOR: Record<string, DoorDef> = Object.fromEntries(DOORS.map((d) => [d.id, d]));
+/** Doors that can be locked during play, and the room they guard. */
+export const LOCKABLE: Record<string, RoomId> = { archive: 'archive', ta2: 'observation', am2: 'research' };
+/** Centre of a door's outside face in px (where you stand to use it). */
+export function doorFront(id: string): [number, number] {
+  const d = DOOR[id];
+  if (d.id === 'archive') return [(d.x + 1) * TILE, (d.y) * TILE - 4];
+  if (d.id === 'ta2') return [(d.x + 1) * TILE, (d.y + d.h) * TILE + 6];
+  return [(d.x + 1) * TILE, (d.y) * TILE - 4];
+}
 export const isWall = (tx: number, ty: number) => cell(tx, ty) === 0;
 
 /** Tiles of the outer hull's north wall that are windows. */
@@ -150,7 +164,8 @@ export const OBJECTS: ObjDef[] = [
   { id: 'telescope', kind: 'telescope', x: T(53), y: T(6), cw: 18, ch: 8, room: 'observation', label: 'Telescope' },
   { id: 'cameras', kind: 'cameras', x: T(26), y: T(34) + 4, cw: 44, ch: 10, room: 'security', label: 'Camera wall' },
   { id: 'archive_terminal', kind: 'terminal', x: T(56), y: T(35) + 4, cw: 22, ch: 10, room: 'archive', label: 'Archive terminal' },
-  { id: 'relaycore', kind: 'relaycore', x: T(5), y: T(8), cw: 26, ch: 14, room: 'comms', label: 'Relay core' },
+  { id: 'relaycore', kind: 'relaycore', x: T(5), y: T(8), cw: 26, ch: 14, room: 'comms', label: 'Pump relay' },
+  { id: 'lab', kind: 'terminal', x: T(53), y: T(19) + 4, cw: 22, ch: 10, room: 'research', label: 'Research terminal' },
   { id: 'vending', kind: 'vending', x: T(16), y: T(34) + 6, cw: 18, ch: 10, room: 'quarters', label: 'Vending machine' },
   // --- Furniture ---
   { id: 'bunk1', kind: 'bunk', x: T(4), y: T(36), cw: 30, ch: 12, room: 'quarters' },
@@ -178,12 +193,14 @@ export const consoleFor = (s: SectorId) => OBJECTS.find((o) => o.sector === s)!;
 // ---------------------------------------------------------------------------
 
 export const COUNCIL_SEATS: [number, number][] = [
-  [T(26), T(21) + 8], [T(38), T(21) + 8], [T(25), T(24) + 10], [T(39), T(24) + 10], [T(32), T(25) + 6],
+  [T(26), T(21) + 8], [T(38), T(21) + 8], [T(25), T(24) + 10], [T(39), T(24) + 10],
 ];
+/** Inside the council chamber? (Used for gathering.) */
+export function inCouncil(x: number, y: number) { const r = roomAt(x, y); return r?.id === 'council'; }
 
 /** Spawn points (crew quarters + corridor), one per seat. */
 export const SPAWNS: [number, number][] = [
-  [T(8), T(14) + 8], [T(14), T(14) + 8], [T(20), T(14) + 8], [T(26), T(14) + 8], [T(36), T(14) + 8],
+  [T(14), T(14) + 8], [T(22), T(14) + 8], [T(40), T(14) + 8], [T(48), T(14) + 8],
 ];
 
 // ---------------------------------------------------------------------------
@@ -196,30 +213,35 @@ export const FOOT = { hw: 5, hh: 3 };
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 const SOLIDS: Box[] = OBJECTS.filter((o) => o.cw > 0).map((o) => ({ x0: o.x - o.cw / 2, y0: o.y - o.ch, x1: o.x + o.cw / 2, y1: o.y }));
 
-export function solidAt(x: number, y: number, unlocked: ReadonlySet<string>): boolean {
+/**
+ * `open` = doors currently open for this player. `locked` = doors locked by the
+ * world state (in addition to the archive, which starts locked).
+ */
+export function solidAt(x: number, y: number, open: ReadonlySet<string>, locked: ReadonlySet<string> = NONE): boolean {
   const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
   const c = cell(tx, ty);
   if (c === 0) return true;
-  if (c === 3) {
-    const d = DOORS.find((d) => d.locked && tx >= d.x && tx < d.x + d.w && ty >= d.y && ty < d.y + d.h);
-    if (!d || !unlocked.has(d.id)) return true;
+  if (c === 3 || (c === 2 && locked.size)) {
+    const id = doorIdAt(tx, ty);
+    if (id && (c === 3 || locked.has(id)) && !open.has(id)) return true;
   }
   for (const b of SOLIDS) if (x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1) return true;
   return false;
 }
 
-export function boxBlocked(x: number, y: number, unlocked: ReadonlySet<string>) {
+const NONE: ReadonlySet<string> = new Set();
+export function boxBlocked(x: number, y: number, open: ReadonlySet<string>, locked: ReadonlySet<string> = NONE) {
   const { hw, hh } = FOOT;
-  return solidAt(x - hw, y - hh, unlocked) || solidAt(x + hw, y - hh, unlocked) || solidAt(x - hw, y + hh, unlocked) || solidAt(x + hw, y + hh, unlocked);
+  return solidAt(x - hw, y - hh, open, locked) || solidAt(x + hw, y - hh, open, locked) || solidAt(x - hw, y + hh, open, locked) || solidAt(x + hw, y + hh, open, locked);
 }
 
 /** Move with wall sliding: try x then y independently. */
-export function moveWithCollision(x: number, y: number, dx: number, dy: number, unlocked: ReadonlySet<string>): [number, number] {
+export function moveWithCollision(x: number, y: number, dx: number, dy: number, open: ReadonlySet<string>, locked: ReadonlySet<string> = NONE): [number, number] {
   const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 4) || 1;
   for (let i = 0; i < steps; i++) {
     const sx = dx / steps, sy = dy / steps;
-    if (!boxBlocked(x + sx, y, unlocked)) x += sx;
-    if (!boxBlocked(x, y + sy, unlocked)) y += sy;
+    if (!boxBlocked(x + sx, y, open, locked)) x += sx;
+    if (!boxBlocked(x, y + sy, open, locked)) y += sy;
   }
   return [x, y];
 }

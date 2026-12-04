@@ -1,5 +1,6 @@
 import { CHARACTERS } from '../content/characters';
-import { CHAPTERS, INTRO_LINES } from '../content/scenario';
+import { NPC, type NpcId } from '../content/npcs';
+import { CHAPTERS, INTRO_LINES, YEARS, dominant, type Axis } from '../content/scenario';
 import { audio } from '../engine/audio';
 import { ellipse, glow, line, mix, px, rect, type Ctx } from '../engine/paint';
 import type { View } from '../engine/screen';
@@ -7,8 +8,10 @@ import { R, C } from '../art/palette';
 import { drawPlanet } from '../art/planets';
 import { drawBigStation, drawShip } from '../art/ships';
 import { bakeGalaxy, bakeNebula, drawMeteors, Starfield } from '../art/sky';
+import { drawFigure, portrait } from '../art/chars';
+import { npcSprite } from '../art/sprites';
+import { AXIS_COLOR } from '../art/chamber';
 import type { GameState } from '../sim/types';
-import { SECTORS } from '../world/map';
 import { el, typewrite } from '../ui/dom';
 
 /**
@@ -32,7 +35,7 @@ export class Captions {
   constructor(parent: HTMLElement) { this.root.append(this.title, this.text, this.foot); parent.append(this.root); }
   async say(t: string, ms = 26) { this.text.classList.remove('out'); await typewrite(this.text, t, ms, 0.8).done; }
   clear() { this.text.classList.add('out'); }
-  heading(t: string, sub = '') { this.title.innerHTML = t ? `<div>${t}</div>${sub ? `<small>${sub}</small>` : ''}` : ''; }
+  heading(t: string, sub = '') { this.title.innerHTML = t ? `<div>${esc(t)}</div>${sub ? `<small>${esc(sub)}</small>` : ''}` : ''; }
   footer(html: string) { this.foot.innerHTML = html; }
   destroy() { this.root.remove(); }
 }
@@ -60,11 +63,10 @@ export class IntroView implements View {
       drawPlanet(g, w * 0.2, h * 0.95, { kind: 'terra', r: 90, spin: t * 0.004 });
       drawBigStation(g, Math.round(w * 0.5 - 50 + Math.sin(t * 0.3) * 3), Math.round(h * 0.38), t);
     } else {
-      drawPlanet(g, w * 0.82, h * 0.25, { kind: 'luna', r: 26, spin: t * 0.01 });
+      drawPlanet(g, w * 0.78, h * 0.32, { kind: 'luna', r: 30, spin: t * 0.01 });
       drawBigStation(g, Math.round(w * 0.22), Math.round(h * 0.48), t, false);
-      const k = Math.min(1, t / 8);
-      drawShip(g, 'vanta', Math.round(w * 0.95 - k * w * 0.25), Math.round(h * 0.4), t, -1);
-      if (Math.sin(t * 4) > 0) px(g, Math.round(w * 0.95 - k * w * 0.25) - 2, Math.round(h * 0.4) + 3, C.red);
+      // Ice glinting on Luma.
+      if (Math.sin(t * 3) > 0) { px(g, Math.round(w * 0.78) - 8, Math.round(h * 0.32) - 4, C.cyanHi); px(g, Math.round(w * 0.78) - 6, Math.round(h * 0.32) - 2, C.cyan); }
     }
   }
 }
@@ -73,123 +75,396 @@ export async function playIntro(view: IntroView, cap: Captions, alive: () => boo
   audio.setMood('space');
   cap.heading('');
   const beats: [number, string][] = [[0, INTRO_LINES[0]], [0, INTRO_LINES[1]], [1, INTRO_LINES[2]], [2, INTRO_LINES[3]]];
-  for (const [shot, line] of beats) {
+  for (const [shot, ln] of beats) {
     if (!alive()) return;
     view.shot = shot;
-    await cap.say(line);
+    await cap.say(ln);
     await sleep(1900);
     cap.clear();
     await sleep(350);
   }
   if (!alive()) return;
-  cap.heading('ELYSIUM', 'A council in the dark');
+  cap.heading('ELYSIUM', 'How can we keep space peaceful when countries depend on it for military and national security?');
   audio.sfx('reveal');
   await sleep(2600);
 }
 
 // ---------------------------------------------------------------------------
-// Chapter result
+// Outside: what the decision did to Luma
 // ---------------------------------------------------------------------------
 
-export class ResultView implements View {
-  constructor(private s: GameState) {}
-  draw(g: Ctx, w: number, h: number, t: number) {
-    const s = this.s;
-    const res = s.council[s.council.length - 1];
-    const neb = nebula('res' + s.chapter, 30 + s.chapter, s.chapter === 0 ? R.deep : R.violet);
-    g.drawImage(neb, Math.round((w - neb.width) / 2), Math.round((h - neb.height) / 2));
-    const win = res?.winner;
-    if (s.chapter === 0) {
-      // The grid: an arc of satellites; the Elysium; the ship from Ceres.
-      const cx = w / 2, cy = h * 0.55;
-      drawBigStation(g, Math.round(cx - 140), Math.round(cy - 20), t, win === 'aim' || !win);
-      const aimed = win === 'aim';
-      for (let i = 0; i < 26; i++) {
-        const a = -1.2 + i * 0.1;
-        const x = cx + Math.cos(a) * w * 0.34, y = cy + Math.sin(a) * h * 0.42;
-        rect(g, x - 1, y, 3, 1, '#8a98cc'); px(g, x, y - 1, aimed && Math.sin(t * 5 + i) > 0 ? C.red : '#5ee8f0');
-        if (aimed && t > 1) line(g, x, y, cx + w * 0.3, cy - 10, i % 4 ? mix('#ff4a5a', '#0b0f22', 0.6) : '#ff4a5a', 3, Math.floor(t * 10));
+/** The axis a council result pushed hardest (null = deadlock). */
+function resultAxis(s: GameState): Axis | null {
+  const res = s.council[s.council.length - 1];
+  if (!res) return null;
+  const ch = CHAPTERS[res.chapter];
+  const win = res.winner ? ch.ballot.find((b) => b.id === res.winner) : null;
+  if (!win) return null;
+  return (Object.entries(win.axis).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))[0]?.[0] as Axis) ?? null;
+}
+
+/** Luma, dressed by a world axis. Used after councils and in the ending. */
+function drawLumaScene(g: Ctx, w: number, h: number, t: number, axis: Axis | null, chapter: number, k: number) {
+  const lx = Math.round(w * 0.64), ly = Math.round(h * 0.5), lr = Math.round(Math.min(w, h) * 0.22);
+  drawPlanet(g, lx, ly, { kind: 'luna', r: lr, spin: t * 0.004 });
+  drawBigStation(g, Math.round(w * 0.1), Math.round(h * 0.2), t, axis === 'military');
+  // Colonies the water goes to.
+  const cols: [number, number][] = [[w * 0.12, h * 0.78], [w * 0.3, h * 0.88], [w * 0.92, h * 0.85], [w * 0.95, h * 0.15]];
+  cols.forEach(([x, y], i) => drawPlanet(g, x, y, { kind: i % 2 ? 'europa' : 'mire', r: 7 + (i % 2) * 3, spin: t * 0.02 + i }));
+  if (chapter >= 1) {
+    // Water routes.
+    cols.forEach(([x, y], i) => {
+      const closed = axis === 'divided' ? i % 2 === 0 : axis === null ? i < 2 : false;
+      const col = closed ? '#ff4a5a' : axis === 'corporate' ? '#ffc84a' : '#9ad8ff';
+      line(g, lx, ly, x, y, col, 3, Math.floor(t * 8));
+      if (!closed) { const q = (t * 0.15 + i * 0.25) % 1; rect(g, lx + (x - lx) * q, ly + (y - ly) * q, 2, 2, '#ffffff'); }
+    });
+  }
+  const show = Math.min(1, k);
+  switch (axis) {
+    case 'military':
+      // A ring of patrol boats around the moon.
+      for (let i = 0; i < 6; i++) {
+        const a = t * 0.15 + i * 1.05, x = lx + Math.cos(a) * (lr + 26), y = ly + Math.sin(a) * (lr + 10) * 0.5;
+        if (i / 6 < show) { drawShip(g, 'vanta', Math.round(x - 8), Math.round(y - 3), t, Math.cos(a + 1.57) > 0 ? 1 : -1); if (Math.sin(t * 6 + i) > 0) px(g, x, y - 4, C.red); }
       }
-      const shipX = win === 'berth' ? cx + w * 0.3 - Math.min(1, t / 6) * (w * 0.3 - 40) : win === 'aim' ? cx + w * 0.3 + t * 8 : !win ? cx + w * 0.3 - t * 6 : cx + w * 0.3;
-      drawShip(g, 'vanta', Math.round(shipX), Math.round(cy - 12), t, -1);
-      if (win === 'hail') for (let r = 0; r < 3; r++) { const rr = ((t * 30 + r * 20) % 60); ellipse(g, cx + w * 0.3, cy - 9, rr, rr * 0.6, (nx, ny) => (nx * nx + ny * ny > 0.9 ? '#5ee8f0' : null)); }
-      if (win === 'board') { const k = Math.min(1, t / 6); drawShip(g, 'concord', Math.round(cx - 80 + k * (w * 0.3 + 60)), Math.round(cy - 4), t, 1); }
-    } else {
-      // The relay network: colonies around a star, links lit (or not).
-      const cx = w / 2, cy = h * 0.5;
-      glow(g, cx, cy, 2, 26, '#ffc46a', 0.7);
-      ellipse(g, cx, cy, 6, 6, '#fff0c0');
-      const cols = s.players.map((p) => CHARACTERS[p.char].color);
+      break;
+    case 'shared':
+      // A station on the surface; small ships come and go freely.
+      rect(g, lx - 10, ly - lr + 2, 20, 6, '#c8d8f0'); rect(g, lx - 2, ly - lr - 6, 4, 8, '#e0ecff');
+      glow(g, lx, ly - lr, 2, 10, '#7ae89a', 0.4);
       for (let i = 0; i < 7; i++) {
-        const a = i * 0.9 + t * 0.03, r = 60 + (i % 3) * 34;
-        const x = cx + Math.cos(a) * r * 1.6, y = cy + Math.sin(a) * r * 0.8;
-        drawPlanet(g, x, y, { kind: i % 2 ? 'europa' : 'mire', r: 5 + (i % 3) * 2, spin: t * 0.02 + i });
-        const lit = win === 'shared' ? cols[i % cols.length] : win === 'custody' ? cols[0] : win === 'colonies' ? '#a8f0a0' : null;
-        if (lit && Math.sin(t * 3 + i) > -0.5) line(g, cx, cy, x, y, lit, 2, Math.floor(t * 8));
-        if (win === 'colonies' && Math.sin(t * 5 + i) > 0) { px(g, x + 8, y - 6, '#a8f0a0'); px(g, x + 9, y - 6, '#a8f0a0'); }
-        if (!win || win === 'dark') { if (Math.sin(t * 2 + i * 3) > 0.9) px(g, x, y - 9, C.red); }
+        const q = ((t * 0.08 + i / 7) % 1);
+        if (i / 7 < show) drawShip(g, i % 2 ? 'mirrow' : 'drift', Math.round(w * 0.15 + (lx - w * 0.15) * q), Math.round(h * 0.25 + Math.sin(i * 2 + q * 3) * 30 + i * 8), t, 1);
       }
-    }
-    void SECTORS;
+      break;
+    case 'corporate':
+      // Mining rigs with gold lights, and a billboard in orbit.
+      for (let i = 0; i < 5; i++) {
+        const a = -2.4 + i * 0.35, x = lx + Math.cos(a) * lr * 0.9, y = ly + Math.sin(a) * lr * 0.9;
+        if (i / 5 < show) { rect(g, x - 2, y - 6, 4, 6, '#6a5a3a'); px(g, x, y - 7, Math.sin(t * 4 + i) > 0 ? '#ffc84a' : '#8a6a2a'); }
+      }
+      rect(g, lx + lr + 10, ly - lr - 10, 40, 16, '#2a1e08');
+      rect(g, lx + lr + 11, ly - lr - 9, 38, 14, Math.sin(t * 2) > 0 ? '#ffc84a' : '#ff8ac8');
+      for (let i = 0; i < 6; i++) rect(g, lx + lr + 15 + i * 5, ly - lr - 4, 3, 3, '#2a1e08');
+      break;
+    case 'divided':
+      // Four claims, four fences.
+      ['#ff5a5a', '#7ae89a', '#ffc84a', '#5ee8f0'].forEach((c, i) => {
+        const a0 = i * Math.PI / 2;
+        for (let r = 0; r < lr * show; r += 2) px(g, lx + Math.cos(a0) * r, ly + Math.sin(a0) * r, c);
+        for (let a = a0; a < a0 + Math.PI / 2; a += 0.08) px(g, lx + Math.cos(a) * (lr + 6), ly + Math.sin(a) * (lr + 6), c);
+      });
+      break;
+    default:
+      // Deadlock: several crews land at once, from every direction.
+      for (let i = 0; i < 4; i++) {
+        const q = Math.min(1, t / 8);
+        const sx = i % 2 ? w + 20 : -40, sy = h * (0.2 + i * 0.2);
+        drawShip(g, (['vanta', 'halcyon', 'concord', 'drift'] as const)[i], Math.round(sx + (lx - sx) * q * 0.85), Math.round(sy + (ly - sy) * q * 0.85), t, i % 2 ? -1 : 1);
+      }
   }
 }
 
-export async function playResult(s: GameState, cap: Captions, alive: () => boolean) {
+export class ResultView implements View {
+  /** 'outside' (the decision) or 'jump' (ten years later). */
+  mode: 'outside' | 'jump' = 'outside';
+  private stars = new Starfield(9, 200, 900, 520);
+  private t0 = 0;
+  constructor(private s: GameState) {}
+  draw(g: Ctx, w: number, h: number, t: number) {
+    const s = this.s;
+    if (this.mode === 'outside') {
+      const axis = resultAxis(s);
+      const neb = nebula('res' + (axis ?? 'none'), 30 + s.chapter, axis === 'military' ? R.alert : axis === 'corporate' ? R.haze : axis === 'shared' ? R.deep : R.violet);
+      g.drawImage(neb, Math.round((w - neb.width) / 2), Math.round((h - neb.height) / 2));
+      this.stars.draw(g, t, t * 3, 0);
+      drawLumaScene(g, w, h, t, axis, s.chapter, t / 3);
+      this.t0 = t;
+      return;
+    }
+    // Ten years later: the people who stayed, as they are now.
+    const tt = t - this.t0;
+    const neb = nebula('jump', 51, R.deep);
+    g.drawImage(neb, Math.round((w - neb.width) / 2), Math.round((h - neb.height) / 2));
+    this.stars.draw(g, t, t * 12, 0);
+    const vs = s.vignettes;
+    const n = vs.length || 1;
+    vs.forEach((v, i) => {
+      const cx = Math.round(w * (i + 0.5) / n), cy = Math.round(h * 0.52);
+      const appear = Math.min(1, Math.max(0, (tt - i * 0.5) / 0.6));
+      if (appear <= 0) return;
+      glow(g, cx, cy - 10, 4, 34, '#8e74c0', 0.35 * appear, 0.7);
+      ellipse(g, cx, cy + 2, 18, 4, '#141a38');
+      const img = npcSprite(v.npc as NpcId, Math.floor(t * 2) % 2, v.variant);
+      const sc = 2;
+      g.drawImage(img, Math.round(cx - img.width * sc / 2), Math.round(cy - img.height * sc + 2 + (1 - appear) * 10), img.width * sc, img.height * sc);
+    });
+  }
+}
+
+export async function playResult(s: GameState, view: ResultView, cap: Captions, labels: HTMLElement, alive: () => boolean) {
   const res = s.council[s.council.length - 1];
   const ch = CHAPTERS[res?.chapter ?? s.chapter];
   audio.setMood(res?.winner ? 'future' : 'tension');
   const win = res?.winner ? ch.ballot.find((b) => b.id === res.winner) : null;
   const tally = res ? Object.entries(res.tally).map(([k, v]) => `${ch.ballot.find((b) => b.id === k)?.label ?? k}: ${v}`).join('  ·  ') : '';
-  cap.heading(win ? `The council chose: ${win.label}` : 'The council could not agree', tally);
+  cap.heading(win ? win.label : 'No decision', tally);
   audio.sfx('reveal');
-  const lines = [...(res?.outcome ?? [])];
-  if (res?.accused) {
-    const p = s.players.find((x) => x.id === res.accused!.id);
-    lines.push(res.accused.guilty ? `${p?.name} was accused, and the evidence held. They walked out of the chamber with less than they walked in with.` : `${p?.name} was accused. Nothing stuck. The accusers lost face.`);
-  }
-  for (const l of lines) {
+  const lines = [...(res?.outcome ?? []), ...(res?.news ?? []).slice(0, 2)];
+  for (const l of lines.slice(0, 3)) {
     if (!alive()) return;
-    await cap.say(l, 22);
-    await sleep(1700);
+    await cap.say(l, 18);
+    await sleep(1400);
   }
+  if (!alive() || !s.vignettes.length || s.chapter >= CHAPTERS.length - 1) return;
+  cap.clear();
+  view.mode = 'jump';
+  audio.sfx('riser');
+  const next = YEARS[Math.min(YEARS.length - 1, (res?.chapter ?? s.chapter) + 1)];
+  cap.heading('Ten years later', String(next));
+  // Captions under each figure.
+  labels.className = 'vignettes';
+  labels.replaceChildren(...s.vignettes.map((v, i) => {
+    const d = el('div', 'vig');
+    d.style.animationDelay = `${i * 0.5}s`;
+    d.innerHTML = `<b>${esc(NPC[v.npc as NpcId]?.name ?? v.npc)}</b><span>${esc(v.line)}</span>`;
+    return d;
+  }));
 }
 
 // ---------------------------------------------------------------------------
-// Ending
+// Ending: four parts, then the reveal
 // ---------------------------------------------------------------------------
 
 export class EndingView implements View {
+  part: 'moments' | 'winner' | 'future' | 'object' | 'title' = 'moments';
+  /** Which player's moment is showing. */
+  who = 0;
   private stars = new Starfield(8, 240, 900, 520);
+  private partAt = 0;
+  private lastPart = '';
   constructor(private s: GameState) {}
   draw(g: Ctx, w: number, h: number, t: number) {
-    const s = this.s;
-    const neb = nebula('end', s.ending?.id === 'breach' ? 66 : 44, s.ending?.id === 'breach' ? R.ash : s.ending?.id === 'armed' ? R.violet : R.nebulaPink);
-    g.drawImage(neb, Math.round((w - neb.width) / 2), Math.round((h - neb.height) / 2));
-    this.stars.draw(g, t, t * 3, 0);
-    // The sky divided: one arc per sector, coloured by who holds it.
-    const cx = w * 0.3, cy = h * 0.5, R0 = Math.min(w, h) * 0.3;
-    drawPlanet(g, cx, cy, { kind: 'terra', r: Math.round(R0 * 0.35), spin: t * 0.01 });
-    SECTORS.forEach((sec, i) => {
-      const owner = s.sectors[sec.id].owner;
-      const p = s.players.find((x) => x.id === owner);
-      const col = p ? CHARACTERS[p.char].color : '#3a4068';
-      const a0 = (i / SECTORS.length) * Math.PI * 2 + t * 0.05, a1 = a0 + (Math.PI * 2) / SECTORS.length - 0.12;
-      for (let a = a0; a < a1; a += 0.01) {
-        for (let r = R0 * 0.62; r < R0 * 0.62 + 4; r++) px(g, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9, Math.sin(a * 40 + t * 3) > -0.6 ? col : mix(col, '#000000', 0.5));
+    const s = this.s, e = s.ending!;
+    if (this.lastPart !== this.part + this.who) { this.lastPart = this.part + this.who; this.partAt = t; }
+    const pt = t - this.partAt;
+    switch (this.part) {
+      case 'moments': {
+        // The ship, emptying out. One player at a time, in their colour.
+        const p = s.players[this.who % s.players.length];
+        const c = CHARACTERS[p.char];
+        g.drawImage(nebula('moments', 14, R.deep), Math.round((w - 900) / 2), Math.round((h - 520) / 2));
+        this.stars.draw(g, t, t * 2, 0);
+        rect(g, 0, Math.round(h * 0.72), w, h, '#141a38');
+        for (let x = 0; x < w; x += 16) rect(g, x, Math.round(h * 0.72), 1, h, '#1f2650');
+        glow(g, w / 2, h * 0.62, 8, 70, c.color, 0.25, 0.8);
+        const walk = Math.min(1, pt / 1.6);
+        drawFigure(g, p.char, Math.round(w / 2 - 40 + walk * 40), Math.round(h * 0.74), t, 3, { frame: walk < 1 ? 1 + (Math.floor(t * 8) % 4) : 0, dir: walk < 1 ? 2 : 0, mood: s.ending!.winner === p.id ? 'happy' : 'neutral' });
+        break;
       }
-      if (s.ending?.id === 'breach' && Math.sin(t * 6 + i) > 0.8) glow(g, cx + Math.cos(a0) * R0 * 0.62, cy + Math.sin(a0) * R0 * 0.56, 0, 8, '#ff8a3a', 0.8);
-    });
+      case 'winner': {
+        g.drawImage(nebula('win', 61, R.nebulaPink), Math.round((w - 900) / 2), Math.round((h - 520) / 2));
+        this.stars.draw(g, t, t * 4, 0);
+        const win = s.players.find((p) => p.id === e.winner) ?? s.players[0];
+        const others = s.players.filter((p) => p !== win);
+        others.forEach((p, i) => drawFigure(g, p.char, Math.round(w * [0.15, 0.85, 0.3, 0.7][i]), Math.round(h * 0.88), t, 2, { mood: 'neutral', dir: 0 }));
+        glow(g, w / 2, h * 0.5, 10, 80, CHARACTERS[win.char].color, 0.35, 0.9);
+        drawFigure(g, win.char, Math.round(w / 2), Math.round(h * 0.78), t, 4, { mood: 'happy', ability: pt < 2.5 ? { id: CHARACTERS[win.char].abilities[0], age: pt } : null });
+        // Confetti in the winner's colours.
+        for (let i = 0; i < 70; i++) {
+          const x = (i * 97.3 + Math.sin(t + i) * 10) % w, y = ((t * (30 + (i % 5) * 9) + i * 41) % (h + 20)) - 10;
+          rect(g, x, y, 2, 1, i % 3 ? CHARACTERS[win.char].colorHi : i % 2 ? C.amber : C.white);
+        }
+        break;
+      }
+      case 'future': drawFuture(g, w, h, t, e.id, this.stars); break;
+      case 'object': drawObject(g, w, h, t, e.object, s); break;
+      case 'title': {
+        g.drawImage(nebula('title-end', 12, R.deep), Math.round((w - 900) / 2), Math.round((h - 520) / 2));
+        this.stars.draw(g, t, t * 2, 0);
+        drawPlanet(g, w * 0.82, h * 0.3, { kind: 'luna', r: 20, spin: t * 0.01 });
+        break;
+      }
+    }
   }
 }
 
-export async function playEnding(s: GameState, cap: Captions, alive: () => boolean) {
-  const e = s.ending!;
-  audio.setMood(e.id === 'breach' ? 'crisis' : 'future');
-  cap.heading(e.title);
-  audio.sfx('chord');
-  for (const l of e.lines) {
-    if (!alive()) return;
-    await cap.say(l, 24);
-    await sleep(1600);
+/** One thousand years later. */
+function drawFuture(g: Ctx, w: number, h: number, t: number, id: string, stars: Starfield) {
+  const ramp = id === 'military' ? R.alert : id === 'corporate' ? R.haze : id === 'rebuild' ? R.ash : id === 'divided' ? R.violet : R.deep;
+  g.drawImage(nebula('future' + id, 88, ramp), Math.round((w - 900) / 2), Math.round((h - 520) / 2));
+  stars.draw(g, t, t * 3, 0);
+  const axis: Axis | null = id === 'rebuild' ? null : (id as Axis);
+  if (id === 'rebuild') {
+    // Pieces of something big, drifting. A small crew welding.
+    drawPlanet(g, w * 0.7, h * 0.45, { kind: 'luna', r: 40, spin: t * 0.003 });
+    for (let i = 0; i < 14; i++) {
+      const x = (w * 0.1 + i * 37 + Math.sin(t * 0.2 + i) * 8) % w, y = h * 0.3 + Math.sin(i * 1.7) * 60;
+      rect(g, x, y, 4 + (i % 3) * 3, 2 + (i % 2) * 2, i % 2 ? '#5a4a52' : '#3a2a30');
+    }
+    drawShip(g, 'drift', Math.round(w * 0.32), Math.round(h * 0.55), t, 1);
+    if (Math.sin(t * 20) > 0.3) { glow(g, w * 0.32 + 20, h * 0.55 + 4, 0, 5, '#fff0c0', 0.9); px(g, w * 0.32 + 22, h * 0.55 + 2, '#ffffff'); }
+    return;
+  }
+  drawLumaScene(g, w, h, t, axis, 2, 2);
+  if (id === 'military') {
+    // A checkpoint gate and a queue.
+    const gx = Math.round(w * 0.36), gy = Math.round(h * 0.5);
+    rect(g, gx, gy - 40, 6, 80, '#3a0a14'); rect(g, gx + 1, gy - 40, 1, 80, '#ff6a7a');
+    for (let i = 0; i < 5; i++) drawShip(g, 'concord', gx - 40 - i * 34, gy - 4 + (i % 2) * 6, t, 1);
+    if (Math.sin(t * 4) > 0) glow(g, gx + 3, gy - 42, 0, 8, '#ff4a5a', 0.6);
+  } else if (id === 'divided') {
+    ['#ff5a5a', '#7ae89a', '#ffc84a', '#5ee8f0'].forEach((c, i) => { for (let y = 0; y < h; y += 3) px(g, w * (0.2 + i * 0.2), y, mix(c, '#000000', 0.4)); });
+  } else if (id === 'corporate') {
+    for (let i = 0; i < 3; i++) {
+      const x = Math.round(w * (0.1 + i * 0.13)), y = Math.round(h * (0.55 + (i % 2) * 0.15));
+      rect(g, x, y, 34, 14, '#2a1e08'); rect(g, x + 1, y + 1, 32, 12, Math.sin(t * 3 + i) > 0 ? '#ff8ac8' : '#ffc84a');
+      rect(g, x + 4, y + 5, 20, 2, '#2a1e08');
+    }
   }
 }
+
+/** The object from the start of the game, a thousand years on. */
+function drawObject(g: Ctx, w: number, h: number, t: number, obj: string, s: GameState) {
+  g.fillStyle = '#0c0a16'; g.fillRect(0, 0, w, h);
+  // Museum spot light and plinth.
+  const cx = Math.round(w / 2);
+  const bh = Math.round(h * 0.72);
+  g.save(); g.globalAlpha = 0.13; for (let y = 0; y < bh; y++) { const hw = 10 + (y / bh) * 46; rect(g, Math.round(cx - hw), y, Math.round(hw * 2), 1, '#fff0d8'); } g.restore();
+  rect(g, cx - 50, Math.round(h * 0.72), 100, 8, '#3a3048'); rect(g, cx - 44, Math.round(h * 0.72) + 8, 88, h, '#2a2236');
+  const base = Math.round(h * 0.72);
+  switch (obj) {
+    case 'photo': {
+      // The council photo: the four of them, as they were.
+      rect(g, cx - 48, base - 64, 96, 62, '#6a4a2a'); rect(g, cx - 44, base - 60, 88, 54, '#e8dcc0');
+      s.players.forEach((p, i) => {
+        const img = portrait(p.char, s.ending?.winner === p.id ? 'happy' : 'neutral', 24, false);
+        g.save(); g.filter = 'sepia(0.7)'; g.drawImage(img, cx - 42 + i * 21, base - 50, 20, 20); g.restore();
+      });
+      rect(g, cx - 40, base - 24, 80, 10, '#a89878');
+      break;
+    }
+    case 'table': {
+      rect(g, cx - 60, base - 22, 120, 10, '#4a3060'); rect(g, cx - 60, base - 22, 120, 2, '#8a6aa8');
+      rect(g, cx - 56, base - 12, 4, 12, '#2a1e3a'); rect(g, cx + 52, base - 12, 4, 12, '#2a1e3a');
+      for (let i = 0; i < 4; i++) rect(g, cx - 30 + i * 14, base - 28, 10, 6, '#f0e8d0');
+      rect(g, cx + 20, base - 34, 8, 12, '#a01832'); // the permit stamp
+      break;
+    }
+    case 'lantern': {
+      rect(g, cx - 1, base - 70, 2, 10, '#5a4a2a');
+      rect(g, cx - 10, base - 60, 20, 26, '#3a2a10'); rect(g, cx - 8, base - 58, 16, 22, '#ffd27a');
+      glow(g, cx, base - 46, 4, 30, '#ffd27a', 0.5 + 0.1 * Math.sin(t * 3));
+      rect(g, cx - 20, base - 8, 40, 6, '#1a1408'); rect(g, cx - 18, base - 7, 36, 1, '#ffc84a');
+      break;
+    }
+    case 'treaty': {
+      for (let i = 0; i < 4; i++) {
+        const x = cx - 70 + i * 36;
+        rect(g, x, base - 50, 30, 40, '#3a2a40'); rect(g, x + 3, base - 47, 24, 34, '#efe6d0');
+        for (let k = 0; k < 6; k++) rect(g, x + 6, base - 42 + k * 5, 14 + ((k + i) % 3) * 2, 1, '#8a7a60');
+        rect(g, x, base - 52, 30, 2, ['#ff5a5a', '#7ae89a', '#ffc84a', '#5ee8f0'][i]);
+      }
+      break;
+    }
+    default: {
+      // The Elysium emblem, scratched.
+      ellipse(g, cx, base - 34, 22, 22, (nx, ny) => (Math.hypot(nx, ny) > 0.85 ? '#b896d8' : Math.abs(nx) < 0.12 || Math.abs(ny + 0.2) < 0.1 ? '#e0ccf2' : '#2e3470'));
+      line(g, cx - 18, base - 50, cx + 6, base - 20, '#0c0a16');
+    }
+  }
+}
+
+/** Runs the ending's four parts. Resolves when it reaches the reveal. */
+export async function playEnding(s: GameState, view: EndingView, cap: Captions, alive: () => boolean) {
+  const e = s.ending!;
+  const name = (id: string) => s.players.find((p) => p.id === id)?.name ?? '';
+  audio.setMood('future');
+  // Part 1: personal moments.
+  cap.heading('Leaving the Elysium', String(YEARS[YEARS.length - 1]));
+  for (let i = 0; i < s.players.length; i++) {
+    if (!alive()) return;
+    view.part = 'moments'; view.who = i;
+    const m = e.moments.find((x) => x.id === s.players[i].id);
+    await cap.say(m?.line ?? '', 20);
+    await sleep(1500);
+  }
+  // Part 2: the winner.
+  if (!alive()) return;
+  view.part = 'winner';
+  const top = e.scores[0];
+  cap.clear();
+  cap.heading(`${name(e.winner)} wins`, top ? `${top.total} points${top.objectiveMet ? ' · private objective complete' : ''}` : '');
+  audio.sfx('reveal');
+  await sleep(4200);
+  // Part 3: one thousand years later.
+  if (!alive()) return;
+  view.part = 'future';
+  audio.setMood(e.id === 'rebuild' ? 'crisis' : e.id === 'military' ? 'tension' : 'space');
+  audio.sfx('riser');
+  cap.heading('One thousand years later', e.title);
+  await sleep(1800);
+  for (const [who, text] of e.scene) {
+    if (!alive()) return;
+    await cap.say(who ? `${who}: ${text}` : text, 26);
+    await sleep(1500);
+  }
+  // Part 4: the object.
+  if (!alive()) return;
+  view.part = 'object';
+  cap.heading('');
+  audio.sfx('chord');
+  await sleep(900);
+  const [who, text] = e.objectLine;
+  await cap.say(who ? `${who}: ${text}` : text, 26);
+  await sleep(2600);
+  if (!alive()) return;
+  cap.clear();
+  view.part = 'title';
+}
+
+/** Everything that was secret, the legacies, the title and the buttons. */
+export function revealPanel(s: GameState, me: string, host: boolean, on: { replay: () => void; lobby: () => void }): HTMLElement {
+  const e = s.ending!;
+  const P = (id: string | null) => s.players.find((p) => p.id === id);
+  const nm = (id: string | null) => esc(P(id)?.name ?? 'Someone');
+  const box = el('div', 'reveal panel');
+  const verbs: Record<string, string> = { leak: 'leaked secrets', jam: 'jammed comms', mail: 'redirected deliveries', rumor: 'spread a rumour', loophole: 'slipped in a loophole', interfere: 'changed lab numbers', steal: 'copied research', sabotage: 'sabotaged a console', frame: 'edited the camera log', forge: 'used a forged pass', renege: 'kept a whole team-up pot' };
+  const world = e.world;
+  box.innerHTML = `
+    <div class="rv-title">ELYSIUM</div>
+    <div class="rv-q">How can we keep space peaceful when countries depend on it for military and national security?</div>
+    <div class="rv-end">The future you made: <b style="color:${AXIS_COLOR[dominant(world)] ?? '#fff'}">${esc(e.title)}</b></div>
+    <div class="rv-cols">
+      <div class="rv-col">
+        <div class="j-h">Scores</div>
+        ${e.scores.map((sc) => { const p = P(sc.id)!; const c = CHARACTERS[p.char]; return `<div class="rv-score ${sc.id === me ? 'me' : ''}" style="--c:${c.color}"><span class="sb-rank">${sc.rank}</span><span class="rv-pic" data-id="${p.id}"></span><span class="rv-name">${esc(p.name)}${p.bot ? ' <i>AI</i>' : ''}<small>${c.name}</small></span><b>${sc.total}</b><span class="rv-obj ${sc.objectiveMet ? 'met' : ''}">${sc.objectiveMet ? '✓' : '✗'} ${esc(sc.objective)}</span></div>`; }).join('')}
+        <div class="j-h">Legacies</div>
+        ${e.legacies.map((l) => `<div class="small"><b style="color:${CHARACTERS[P(l.id)!.char].colorHi}">${nm(l.id)}</b> ${esc(l.line)}</div>`).join('')}
+      </div>
+      <div class="rv-col">
+        <div class="j-h">Every scheme</div>
+        ${e.schemes.length ? e.schemes.map((x) => `<div class="small">${nm(x.actor)} ${verbs[x.kind] ?? x.kind}${x.target ? ` against ${nm(x.target)}` : ''} ${x.caught ? '<span class="red">· caught</span>' : '<span class="dim">· never caught</span>'}</div>`).join('') : '<div class="small dim">Nobody schemed. Really.</div>'}
+        <div class="j-h">Betrayals</div>
+        ${e.betrayals.length ? e.betrayals.map((b) => `<div class="small">${nm(b.by)} ${esc(b.what)} (${nm(b.against)})</div>`).join('') : '<div class="small dim">None.</div>'}
+        <div class="j-h">Alliances</div>
+        ${e.teams.length ? e.teams.map((t) => `<div class="small">${nm(t.a)} + ${nm(t.b)}${t.combo ? ` · ${esc(t.combo)}` : ''}</div>`).join('') : '<div class="small dim">Nobody trusted anybody.</div>'}
+        <div class="j-h">The world, twenty years on</div>
+        <div class="small">Military ${world.military} · Shared ${world.shared} · Corporate ${world.corporate} · Divided ${world.divided}</div>
+      </div>
+    </div>
+    <div class="rv-buttons">${host ? '<button class="btn big replay">Replay</button><button class="btn ghost lobby">Return to lobby</button>' : '<span class="small dim">The host can replay or return everyone to the lobby.</span><button class="btn ghost leave">Leave</button>'}</div>`;
+  box.querySelectorAll<HTMLElement>('.rv-pic').forEach((slot) => {
+    const p = P(slot.dataset.id!)!;
+    const img = portrait(p.char, p.id === e.winner ? 'happy' : 'neutral', 32);
+    const cv = el('canvas') as HTMLCanvasElement; cv.width = img.width; cv.height = img.height; cv.getContext('2d')!.drawImage(img, 0, 0);
+    slot.append(cv);
+  });
+  box.querySelector('.replay')?.addEventListener('click', on.replay);
+  box.querySelector('.lobby')?.addEventListener('click', on.lobby);
+  box.querySelector('.leave')?.addEventListener('click', () => { location.href = location.pathname + (location.search.includes('net=local') ? '?net=local' : ''); });
+  return box;
+}
+
+function esc(s: string) { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }

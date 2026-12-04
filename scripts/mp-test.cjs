@@ -1,11 +1,11 @@
-// End-to-end multiplayer test: three real browsers play a whole game of ELYSIUM
+// End-to-end multiplayer test: three real browsers (plus one AI seat) play a whole game of ELYSIUM
 // through the local MQTT relay. Each browser is a separate context (separate
 // storage, separate connection), so nothing is shared except the network.
 //
 //   npm run test:mp            (starts the relay and dev server if needed)
 //   SHOTS=/some/dir npm run test:mp   to save screenshots
 //
-// Takes about four minutes: the explore phases run on real time.
+// Takes about two minutes: chapter timers are fast-forwarded on the host.
 const path = require('path');
 const net = require('net');
 const { spawn } = require('child_process');
@@ -64,6 +64,9 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   }, npcId);
   const hold = async (p, key, ms) => { await p.keyboard.down(key); await p.waitForTimeout(ms); await p.keyboard.up(key); };
 
+  // Skip the wait on the host's clock (keeps the test short; the rules still run).
+  const hurry = (ms = 300) => host.evaluate((m) => { const h = window.elysium.room.host; h.pub.phaseEnds = Date.now() + m; }, ms);
+
   // ---- lobby ---------------------------------------------------------------
   console.log('lobby');
   const host = await mk('Ana');
@@ -75,29 +78,34 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   const all = [host, g1, g2];
   for (const p of all) await p.waitForSelector('.char-card');
   await host.click('.char-card >> nth=0');   // Vera
-  await g1.click('.char-card >> nth=1');     // Milo
+  await g1.click('.char-card >> nth=1');     // Mimi
   await g2.click('.char-card >> nth=3');     // Nix
   await host.waitForFunction(() => document.querySelectorAll('.lp:not(.empty)').length === 3, null, { timeout: 10000 });
   await host.waitForTimeout(800);
   await shot(host, '01-lobby');
+  const aiSlots = await host.$$eval('.lp.empty', (e) => e.map((x) => x.textContent));
+  ok(aiSlots.length === 1 && aiSlots[0].includes('Juno'), 'lobby shows the empty seat as AI Juno: ' + JSON.stringify(aiSlots));
   ok(true, `room ${code}: 3 players in lobby`);
   await host.click('.start');
 
   // ---- intro ---------------------------------------------------------------
   await waitPhase(g2, 'intro', 15000);
   ok(true, 'all clients entered the intro');
-  await host.waitForTimeout(3000);
+  await host.waitForTimeout(2500);
   await shot(host, '02-intro');
   for (const p of all) await p.keyboard.press('e');
   await waitPhase(host, 'explore', 15000);
-  ok(true, 'intro skipped once everyone pressed E');
+  ok(true, 'intro skipped once every human pressed E');
   for (const p of all) await p.waitForFunction(() => window.elysium.gc?.placed, null, { timeout: 10000 });
   const [idH, id1, id2] = await Promise.all(all.map(myId));
   const st0 = await S(g1);
-  ok(st0.players.map((p) => p.char).join() === 'vera,milo,nix', 'characters assigned: ' + st0.players.map((p) => p.char).join());
-  ok(!JSON.stringify(st0).includes('agenda'), 'public state carries no agendas');
+  ok(st0.players.map((p) => p.char).sort().join() === 'juno,mimi,nix,vera', 'four seats: ' + st0.players.map((p) => `${p.char}${p.bot ? '(AI)' : ''}`).join(' '));
+  ok(st0.players.filter((p) => p.bot).length === 1 && st0.players.find((p) => p.bot).char === 'juno', 'the AI plays Juno');
+  ok(!/objective/i.test(JSON.stringify(st0.players)), 'public state carries no private objectives');
+  const secrets = await Promise.all(all.map((p) => p.evaluate(() => window.elysium.room.secret?.objective)));
+  ok(secrets.every(Boolean), 'each human received their own private objective');
 
-  // ---- chapter one: explore -------------------------------------------------
+  // ---- chapter one ------------------------------------------------------------
   console.log('chapter one');
   await goTo(host, 'c_grid');
   await host.waitForTimeout(400);
@@ -112,7 +120,7 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   await hold(g1, 'e', 2600);
   await g1.waitForTimeout(600);
   s = await S(host);
-  ok(s.sectors.mines.owner === id1, 'Milo claimed the Ice Mines (seen by host)');
+  ok(s.sectors.mines.owner === id1, 'Mimi claimed the Ice Mines (seen by host)');
 
   // Nix sabotages Vera's console (ability 2).
   await goTo(g2, 'c_grid');
@@ -122,112 +130,147 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   s = await S(host);
   ok(s.sectors.grid.sabotagedUntil > Date.now() - 5000, 'Nix sabotaged the Defence Grid console');
 
-  // Milo talks to Mochi and uses the Hack option.
-  await goToNpc(g1, 'mochi');
-  await g1.waitForTimeout(400);
-  await g1.keyboard.press('e');
-  await g1.waitForSelector('.dialogue:not(.hidden) .opt', { timeout: 8000 });
-  const opener = await g1.textContent('.dialogue .dlg-text');
-  const optLabels = await g1.$$eval('.dialogue .opt', (b) => b.map((x) => x.textContent));
-  ok(optLabels.some((l) => l.includes('HACK')), 'Milo sees a Hack-only option with Mochi: ' + JSON.stringify(optLabels));
-  await shot(g1, '04-dialogue');
-  const hackIdx = optLabels.findIndex((l) => l.includes('HACK'));
-  await g1.click(`.dialogue .opt >> nth=${hackIdx}`);
-  await g1.waitForTimeout(2500);
-  for (let i = 0; i < 4; i++) { await g1.keyboard.press('e'); await g1.waitForTimeout(500); }
-  const journal = await g1.evaluate(() => window.elysium.room.intel.map((i) => i.id));
-  ok(journal.includes('evac'), 'Milo received the evac intel privately');
-  const hostIntel = await host.evaluate(() => window.elysium.room.intel.map((i) => i.id));
-  ok(!hostIntel.includes('evac'), 'host did not receive Milo\'s intel');
-  await g1.keyboard.press('Escape');
-
-  // Vera sees a different opener from Mochi than Milo.
-  await goToNpc(host, 'mochi');
-  await host.waitForTimeout(300);
-  await host.keyboard.press('e');
-  await host.waitForSelector('.dialogue:not(.hidden) .opt', { timeout: 8000 });
-  const veraOpener = await host.textContent('.dialogue .dlg-text');
-  ok(veraOpener !== opener, `Mochi talks to Vera differently ("${veraOpener.slice(0, 40)}…")`);
-  await host.click('.dialogue .opt >> text=Leave.');
-
-  // Alliance: Vera offers, Milo accepts with Y.
+  // BOX: each character gets their own options.
+  const boxOpts = async (p) => {
+    await goToNpc(p, 'box');
+    await p.waitForTimeout(300);
+    // Open the conversation directly (an AI player may be standing closer than Box).
+    await p.evaluate(async () => { const { NPC } = await import('/src/content/npcs.ts'); void window.elysium.gc.hud.talkTo(NPC.box); });
+    await p.waitForSelector('.dialogue:not(.hidden) .opt', { timeout: 8000 });
+    await p.waitForTimeout(400);
+    const opts = await p.$$eval('.dialogue .opt', (b) => b.map((x) => x.textContent));
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => { const gc = window.elysium.gc; gc.x = 40 * 16; gc.y = 14 * 16; });
+    return opts;
+  };
+  const mimiBox = await boxOpts(g1);
+  ok(mimiBox.some((l) => l.includes('Unlock the nearby terminal')) && mimiBox.some((l) => l.includes('Find another entrance')), 'Box offers Mimi: find another entrance / unlock the terminal');
+  await shot(g1, '04-box');
+  const veraBox = await boxOpts(host);
+  ok(veraBox.some((l) => l.includes('Move Box out of the way')) && !veraBox.some((l) => l.includes('Unlock')), 'Box offers Vera different options (shove / demand)');
+  const nixBox = await boxOpts(g2);
+  ok(nixBox.some((l) => l.includes('Pretend to have authorization')), 'Box offers Nix: pretend to have authorization');
+  // Alliance, then a team-up with an agreed split.
   await host.evaluate((to) => window.elysium.room.send({ a: 'propose', to }), id1);
   await g1.waitForSelector('.proposal:not(.hidden)', { timeout: 8000 });
-  await shot(g1, '05-proposal');
   await g1.keyboard.press('y');
   await g1.waitForTimeout(1000);
   s = await S(g2);
-  ok(s.alliances.some((a) => [a.a, a.b].sort().join() === [idH, id1].sort().join()), 'Vera and Milo are allied (seen by Nix)');
+  const al = s.alliances.find((a) => [a.a, a.b].sort().join() === [idH, id1].sort().join());
+  ok(!!al && al.combo === 'war_machine', 'Vera and Mimi are allied, War Machine available (seen by Nix)');
+  await host.evaluate(() => { const gc = window.elysium.gc; gc.x = 360; gc.y = 232; });
+  await g1.evaluate(() => { const gc = window.elysium.gc; gc.x = 380; gc.y = 232; });
+  await host.waitForTimeout(600);
+  await host.keyboard.press('4');
+  await host.waitForSelector('.menu:not(.hidden) .opt', { timeout: 5000 });
+  await host.keyboard.press('1');                     // War Machine…
+  await host.waitForTimeout(300);
+  await host.keyboard.press('2');                     // 60 / 40
+  await g1.waitForSelector('.proposal:not(.hidden) .split', { timeout: 8000 });
+  const splitText = await g1.textContent('.proposal .split');
+  ok(splitText.includes('40%'), 'Mimi is offered the 40% share: ' + splitText.replace(/\s+/g, ' '));
+  await shot(g1, '05-teamup');
+  await g1.keyboard.press('y');
+  await g1.waitForTimeout(1000);
+  s = await S(host);
+  const al2 = s.alliances.find((a) => a.combo === 'war_machine');
+  ok(al2?.used && al2.pot > 0, `War Machine fired, pot ${al2?.pot}, Vera's share ${al2?.a === idH ? al2?.split : 100 - (al2?.split ?? 0)}%`);
+  ok(s.fx.some((f) => f.kind === 'combo:war_machine'), 'the team-up animation event went out to everyone');
 
   // Proximity chat.
   await g2.evaluate(() => { const gc = window.elysium.gc; gc.x = 340; gc.y = 232; });
-  await host.evaluate(() => { const gc = window.elysium.gc; gc.x = 360; gc.y = 232; });
   await g2.waitForTimeout(400);
   await g2.keyboard.press('Enter');
   await g2.keyboard.type('nice grid you have');
   await g2.keyboard.press('Enter');
   await host.waitForTimeout(1200);
-  const bubble = await host.evaluate(() => document.body.innerText.includes('nice grid you have'));
-  ok(bubble, 'host sees Nix\'s chat bubble');
+  ok(await host.evaluate(() => document.body.innerText.includes('nice grid you have')), 'host sees Nix\'s chat bubble');
 
-  const ctl = (await S(host)).players.map((p) => `${p.name}:${p.control.toFixed(1)}`).join(' ');
-  console.log('   control so far', ctl);
-
-  // ---- chapter one: council -------------------------------------------------
-  await waitPhase(host, 'council');
-  console.log('council 1');
-  await host.waitForTimeout(1500);
-  await shot(host, '06-council');
-  const ballotMilo = await g1.$$eval('.c-opt', (b) => b.map((x) => x.textContent));
-  const ballotNix = await g2.$$eval('.c-opt', (b) => b.map((x) => x.textContent));
-  console.log('   Milo ballot', JSON.stringify(ballotMilo));
-  console.log('   Nix ballot ', JSON.stringify(ballotNix));
+  // ---- gather and council -------------------------------------------------------
+  await hurry();
+  await waitPhase(host, 'gather', 10000);
+  console.log('gather');
+  for (const p of all) await p.evaluate(() => { const gc = window.elysium.gc; gc.x = 23 * 16 + 8; gc.y = 22 * 16 + 4; });
+  await waitPhase(host, 'council', 20000);
+  ok(true, 'everyone sat down; the council started early');
+  await host.waitForTimeout(2500);
+  await shot(host, '06-council-script');
+  const strip = await g1.textContent('.speaker-strip');
+  ok(/Bell|Tank|Bread/.test(strip), 'the council script plays with a speaker portrait: ' + strip.slice(0, 50));
+  await host.waitForFunction(() => { const s = window.elysium.room.state; return window.elysium.room.hostNow() > s.meeting.scriptEnds + 300; }, null, { timeout: 30000 });
+  await g1.waitForSelector('.council:not(.hidden) .c-opt', { timeout: 5000 });
+  await host.keyboard.press('2');
+  await host.keyboard.press('p');                      // Vera proposes option 2
+  await host.waitForTimeout(800);
+  await g2.click('.c-speak .chip.bad >> nth=0');        // Nix accuses someone
+  await host.waitForTimeout(1200);
+  s = await S(g1);
+  ok(s.meeting.statements.some((x) => x.kind === 'propose' && x.by === idH), 'Vera\'s proposal is on the record');
+  ok(s.meeting.statements.some((x) => x.kind === 'accuse' && x.by === id2), 'Nix made an accusation');
+  await shot(host, '07-council-ballot');
   for (const p of all) { await p.click('.c-opt >> nth=1'); await p.keyboard.press('Enter'); }
-  await waitPhase(host, 'result', 20000);
+  await waitPhase(host, 'result', 25000);
   s = await S(host);
   ok(s.council.length === 1 && s.council[0].winner, 'council 1 resolved: ' + s.council[0]?.winner);
-  await host.waitForTimeout(3500);
-  await shot(host, '07-result');
+  ok(!JSON.stringify(s).includes('"vote":'), 'nobody\'s ballot is in the public state');
+  await host.waitForTimeout(2000);
+  await shot(host, '08-reaction');
+  await host.waitForTimeout(4500);
+  await shot(host, '09-outside');
+  await host.waitForTimeout(6000);
+  await shot(host, '10-ten-years');
+  ok(await host.evaluate(() => document.querySelectorAll('.vig').length) > 0, 'ten years later: what happened to people');
   for (const p of all) await p.keyboard.press('e');
 
-  // ---- chapter two ------------------------------------------------------------
+  // ---- chapter two ---------------------------------------------------------------
   for (const p of all) await waitPhase(p, 'explore', 30000);
   s = await S(g2);
-  ok(s.chapter === 1, 'chapter two started on every client');
-  await g1.waitForTimeout(1500);
-  await shot(g1, '08-chapter2');
-  // Milo repairs the relay core (hold E).
+  ok(s.chapter === 1 && s.year === 2196, 'chapter two (2196) started on every client');
+  ok(s.pumpDown, 'the pump relay is down');
+  await g1.waitForTimeout(600);
   await goTo(g1, 'relaycore');
   await g1.waitForTimeout(400);
   await hold(g1, 'e', 2200);
   await g1.waitForTimeout(800);
   s = await S(host);
-  ok(!s.relayDown, 'Milo restored the relays');
+  ok(!s.pumpDown, 'Mimi repaired the pump relay');
+  await shot(g1, '11-chapter2');
 
-  await waitPhase(host, 'council');
-  console.log('council 2');
-  await host.waitForTimeout(1200);
-  await host.click('.c-opt >> nth=0');
-  // Vera accuses Nix.
-  const chip = await host.$$('.c-accuse .chip');
-  if (chip.length) await host.click('.c-accuse .chip >> text=Cy');
-  await host.keyboard.press('Enter');
-  for (const p of [g1, g2]) { await p.click('.c-opt >> nth=0'); await p.keyboard.press('Enter'); }
-  await waitPhase(host, 'result', 20000);
-  s = await S(host);
-  ok(s.council.length === 2, 'council 2 resolved: ' + s.council[1]?.winner + (s.council[1]?.accused ? ` · accused guilty=${s.council[1].accused.guilty}` : ''));
-  for (const p of all) await p.keyboard.press('e');
+  // Fast-forward through the remaining councils.
+  for (let c = 0; c < 2; c++) {
+    await hurry();
+    await waitPhase(host, 'gather', 10000); await hurry();
+    await waitPhase(host, 'council', 15000);
+    await host.evaluate(() => { const m = window.elysium.room.host.pub.meeting; m.scriptEnds = Date.now(); });
+    await host.waitForTimeout(800);
+    for (const p of all) { await p.click('.c-opt >> nth=0').catch(() => {}); await p.keyboard.press('Enter'); }
+    await waitPhase(host, 'result', 30000);
+    if (c === 0) { for (const p of all) await p.keyboard.press('e'); await waitPhase(host, 'explore', 30000); }
+  }
 
   // ---- ending -----------------------------------------------------------------
   await waitPhase(host, 'ending', 30000);
   console.log('ending');
   await host.waitForTimeout(3000);
-  await shot(host, '09-ending');
-  for (const p of all) await p.waitForSelector('.scoreboard', { timeout: 70000 });
+  await shot(host, '12-ending');
+  for (const p of all) await p.click('.end-skip').catch(() => {});
+  for (const p of all) await p.waitForSelector('.reveal', { timeout: 70000 });
   s = await S(g2);
-  ok(s.ending && s.ending.scores.length === 3, `ending "${s.ending?.title}" with 3 scores`);
-  console.log('   ' + s.ending.scores.map((x) => `${s.players.find((p) => p.id === x.id).name} ${(x.share * 100).toFixed(0)}% (agenda ${x.agendaMet ? "met" : "missed"})`).join(' · '));
-  await shot(host, '10-scoreboard');
+  ok(s.ending && s.ending.scores.length === 4, `ending "${s.ending?.title}" with 4 scores, winner ${s.players.find((p) => p.id === s.ending.winner)?.name}`);
+  console.log('   ' + s.ending.scores.map((x) => `${s.players.find((p) => p.id === x.id).name} ${x.total} (objective ${x.objectiveMet ? 'met' : 'missed'})`).join(' · '));
+  ok(s.ending.schemes.some((x) => x.actor === id2), 'the reveal lists Nix\'s sabotage');
+  await shot(host, '13-reveal');
+  ok(await g1.$('.reveal .replay') === null && await host.$('.reveal .replay') !== null, 'only the host gets Replay / Return to lobby');
+
+  // ---- replay -------------------------------------------------------------------
+  const epoch0 = s.epoch;
+  await host.click('.reveal .replay');
+  for (const p of all) await waitPhase(p, 'intro', 15000);
+  s = await S(g1);
+  ok(s.epoch !== epoch0 && s.chapter === 0, 'Replay started a fresh game for everyone');
+  await host.evaluate(() => window.elysium.room.toLobby());
+  for (const p of all) await p.waitForSelector('.char-card', { timeout: 10000 });
+  ok(true, 'Return to lobby brought everyone back to character select');
 
   ok(errors.length === 0, 'no page errors' + (errors.length ? '\n' + errors.join('\n') : ''));
   await browser.close();
