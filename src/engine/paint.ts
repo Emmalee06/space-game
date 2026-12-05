@@ -11,6 +11,9 @@
 /** Viewport art resolution (the game world). */
 export const W = 480;
 export const H = 270;
+/** High-definition canvas: cinematic scenes draw at 2x the viewport resolution. */
+export const HW = 960;
+export const HH = 540;
 /** The whole console frame, in the same pixel units. */
 export const FW = 640;
 export const FH = 360;

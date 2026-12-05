@@ -24,7 +24,7 @@ export const LAYOUT = {
   sys: { x: 568, y: 284, w: 64, h: 70 },
 } as const;
 
-const M = ['#151814', '#1e221e', '#2e332c', '#40463c', '#565c4e', '#6e7464', '#8a907e', '#a8ae98'];
+const M = ['#0a0b26', '#121540', '#1c1f58', '#2a2d6e', '#3f4386', '#5a5fa4', '#7997e6', '#caa9f3'];
 const NAVY = ['#05080f', '#0a0f1a', '#101828', '#18233a'];
 
 function plate(g: Ctx, b: Box, tone = 4) {

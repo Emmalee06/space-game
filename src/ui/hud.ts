@@ -1,4 +1,5 @@
-import { EMBLEMS, portrait } from '../art/characters';
+import { EMBLEMS } from '../art/characters';
+import { DESIGNS, portraitOf } from '../art/ink/people';
 import { LAYOUT, paintFrame, type Box } from '../art/frame';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
@@ -39,6 +40,9 @@ export class Hud {
   private sys = el('div', 'scr scr-sys');
   private muteBtn = el('button', 'sys-btn no-advance');
   menuBtn = el('button', 'sys-btn no-advance', 'MENU');
+  private fsBtn = el('button', 'sys-btn no-advance', '⛶ FULLSCREEN');
+  /** Called as a line starts (talking), finishes typing (not talking), and ends (null). */
+  onSpeak: ((line: Line | null, talking: boolean) => void) | null = null;
   helpBtn = el('button', 'sys-btn no-advance', 'HOW TO PLAY');
   onOrder: ((k: OrderKind) => void) | null = null;
   onKnob: (() => void) | null = null;
@@ -59,7 +63,8 @@ export class Hud {
     this.knob.appendChild(this.knobLabel);
     this.knob.addEventListener('click', () => { if (!this.knob.disabled) { audio.sfx('confirm'); this.onKnob?.(); } });
     this.muteBtn.addEventListener('click', () => { audio.unlock(); audio.setMuted(!audio.muted); this.syncMute(); });
-    this.sys.append(this.muteBtn, this.helpBtn, this.menuBtn);
+    this.fsBtn.addEventListener('click', () => stage.toggleFullscreen());
+    this.sys.append(this.muteBtn, this.fsBtn, this.helpBtn, this.menuBtn);
     this.root.append(this.emblem, this.stats, this.powers, this.roomBox, this.sys, this.knob, this.console, ...this.btns);
     this.syncMute();
     this.setKnob(null);
@@ -137,12 +142,17 @@ export class Hud {
 
   clearConsole() { this.console.replaceChildren(); }
 
-  /** A line of dialogue with portrait. auto: ms before auto-advance (multiplayer pacing). */
-  async say(line: Line, tok: Token, auto?: number) {
+  /**
+   * A line of dialogue. The text types out (a click completes it), then waits
+   * for the player: it never advances on its own. In cinema mode the speaker
+   * is shown in the scene (via onSpeak) and the box sits at the lower centre.
+   */
+  async say(line: Line, tok: Token) {
     if (tok.dead) return;
     const v = VOICE[line.who] ?? VOICE.kite;
     const box = el('div', 'line');
-    const frames = [portrait(line.who), portrait(line.who, { talk: true }), portrait(line.who, { blink: true })];
+    box.style.setProperty('--acc', DESIGNS[line.who].accent);
+    const frames = [portraitOf(line.who), portraitOf(line.who, { talk: true }), portraitOf(line.who, { blink: true })];
     const cv = canvasCopy(frames[0], 'line-portrait');
     const g = cv.getContext('2d')!;
     let talking = true, f = 0;
@@ -150,31 +160,36 @@ export class Hud {
     const body = el('div', 'line-body');
     const name = el('div', `line-name who-${line.who}`, SPEAKER_NAMES[line.who]);
     const txt = el('div', 'line-text');
-    const more = el('div', 'more', '▼');
+    const more = el('div', 'more', 'CONTINUE ▸');
     body.append(name, txt);
     box.append(cv, body, more);
     this.console.replaceChildren(box);
+    this.onSpeak?.(line, true);
     const tw = typewrite(txt, line.text, v.speed, v.pitch);
     await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
     await tw.done;
     talking = false;
+    this.onSpeak?.(line, false);
     more.classList.add('show');
-    await waitInput(this.stage.root, auto, tok);
+    await waitInput(this.stage.root, undefined, tok);
     clearInterval(anim);
+    this.onSpeak?.(null, false);
     audio.sfx('tick');
   }
 
-  /** Narration without a portrait (intro / future). */
-  async caption(text: string, tok: Token, hold = 2600) {
+  /** Narration without a speaker (cutscenes). Waits for the player. */
+  async caption(text: string, tok: Token) {
     if (tok.dead) return;
     const box = el('div', 'caption');
     const txt = el('div', 'caption-text');
-    box.appendChild(txt);
+    const more = el('div', 'more', 'CONTINUE ▸');
+    box.append(txt, more);
     this.console.replaceChildren(box);
     const tw = typewrite(txt, text, 30, 0.7);
     await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
     await tw.done;
-    await waitInput(this.stage.root, hold, tok);
+    more.classList.add('show');
+    await waitInput(this.stage.root, undefined, tok);
   }
 
   /**

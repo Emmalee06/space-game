@@ -20,9 +20,11 @@ export type Action =
 
 /** How long each phase may take in a timed (multiplayer) game, in ms. */
 export const TIMING = {
-  intro: 40_000,
-  lineMs: 3_600,
-  eventResult: 22_000,
+  // Generous: text never auto-skips locally, so timed games leave time to read
+  // and to watch the cutscenes.
+  intro: 75_000,
+  lineMs: 6_500,
+  eventResult: 45_000,
   command: 40_000,
   commandResult: 14_000,
 };

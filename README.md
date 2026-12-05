@@ -105,6 +105,18 @@ npx vercel deploy --prod
 
 Multiplayer needs no server of our own: players connect through public MQTT relays over secure WebSockets (see [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
 
+## Look and flow
+
+The game opens in the council chamber, with every envoy at the table and the galaxy in the great window.
+The intro is a series of illustrated cutscenes, moving outside the ark, past the Lattice and down the nave to the council.
+Each crisis opens on its vista, then cuts to the council with the crisis live in the window.
+Dialogue sits in one box at the lower centre of the screen, in the style of a visual novel. The speaker steps forward, and nothing advances until you click.
+Decisions replace that box in place.
+After every power has answered, the seats light up with each answer and the consequence plays out as a cutscene.
+The thousand-year ending ages the chamber itself.
+Every scene is painted at 960×540 and snapped to the palette (Phlox, Verbena, Periwinkle, Atlantis, Phthalo).
+Dev previews: `?scene=council`, `?scene=x-galaxy|x-exterior|x-corridor|x-garden|x-mire:drained|x-future:web`, `?people`.
+
 ## Project layout
 
 ```
@@ -112,8 +124,11 @@ src/
   game/     the rules: pure, deterministic, host-authoritative (no DOM)
             types, factions, map, orders, events (the four crises), ai, game (phases), future (endings, scores)
   net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state sync, chat)
-  art/      procedural pixel art: palette, sky, planets, ships, characters, frame (the console bezel),
-            scenes/ (map, space events, Mire)
+  art/      ink/  the illustrated pixel-art pipeline: vector painting snapped to one palette
+                  (ink: shapes, cel shading, pixelate · pal · people: the cast · space: galaxy, ark,
+                  crisis vistas, the future · interior: corridor, observatory · mire: the Mirrow forest)
+            hd/council.ts  the council chamber: the hub scene, title screen and dialogue stage
+            frame (the console bezel around the map), scenes/ (the strategy map)
   engine/   stage (canvas, scaling, transitions), paint (pixel primitives), audio (procedural WebAudio), tween, noise
   ui/       app (title, lobby), hud (console panels, buttons, dialogue), gameView (phase presentation)
 tests/      rules tests

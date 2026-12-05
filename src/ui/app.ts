@@ -1,8 +1,8 @@
-import { portrait } from '../art/characters';
-import { galaxyScene } from '../art/scenes/space';
+import { portraitOf } from '../art/ink/people';
+import { councilScene } from '../art/hd/council';
+import { galaxyHD } from '../art/ink/space';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
-import { tween } from '../engine/tween';
 import { FACTIONS } from '../game/factions';
 import { ENDINGS } from '../game/future';
 import type { FactionId } from '../game/types';
@@ -28,9 +28,11 @@ export class App {
   }
 
   title() {
-    const sc = galaxyScene();
+    // The game opens in the council chamber: every envoy at the table, the galaxy in the great window.
+    const sc = councilScene();
+    sc.p.view = galaxyHD();
+    this.stage.setMode('cinema');
     void this.stage.show(sc, 'black', 1.2);
-    void tween(sc.cam, { y: -8 }, 24000);
     this.hud.update(null, null, null);
     this.hud.setOrders(false);
     this.hud.setKnob(null);
@@ -71,7 +73,7 @@ export class App {
       const by = owner(f);
       const c = el('button', `card${mine === f ? ' mine' : ''}${by && mine !== f ? ' taken' : ''}`);
       c.style.setProperty('--fc', d.color);
-      c.append(canvasCopy(portrait(d.envoy), 'card-portrait'), el('div', 'card-name', d.short), el('div', 'card-species', d.species), el('div', 'card-pitch', d.pitch), el('div', 'card-by', by ? by : 'OPEN · AI'));
+      c.append(canvasCopy(portraitOf(d.envoy, {}, 96), 'card-portrait'), el('div', 'card-name', d.short), el('div', 'card-species', d.species), el('div', 'card-pitch', d.pitch), el('div', 'card-by', by ? by : 'OPEN · AI'));
       c.onclick = () => { if (!by || mine === f) { audio.sfx('select'); onPick(f); } };
       wrap.appendChild(c);
     }
