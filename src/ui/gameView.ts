@@ -86,7 +86,7 @@ export class GameView {
     warmWalkers(['varga', 'halloran', 'quill', 'oru', 'lumen', 'kite', 'ilse', 'bram', 'tamsin', 'dov', 'nim', 'pell']);
     this.explore.onUse = (t) => void this.use(t);
     this.explore.onArea = (a) => this.enteredArea(a);
-    this.explore.place('concourse', 1560, -1);
+    this.explore.place('concourse', this.near(1560), -1);
     this.off = room.on(() => this.sync());
     room.onChat = (c) => this.heard(c);
     this.timers.push(window.setInterval(() => this.tick(), 125));
@@ -550,6 +550,9 @@ export class GameView {
 
   private music(m: Mood) { audio.setMood(m); }
 
+  /** Where this player stands near a spot, so envoys arriving together don't stack. */
+  private near(x: number) { return x + (FACTION_IDS.indexOf(this.me!) - 2) * 48; }
+
   private async intro(tok: Token) {
     this.music('space');
     const lines: [string, string][] = [
@@ -640,7 +643,7 @@ export class GameView {
     if (tok.dead) return;
     // Others are still deciding: back to the ship to wait (and talk).
     this.setGoal(`You've answered <b>${ev.title.toLowerCase()}</b>. The council will reveal every answer once all powers have spoken.`);
-    this.explore.place('council', 750, 1);
+    this.explore.place('council', this.near(750), 1);
     await this.toShip('dissolve');
   }
 
@@ -701,7 +704,7 @@ export class GameView {
       this.hud.setKnob(null);
       if (last) { this.hud.note(`<span class="dim">${this.waitingFor('ready')}</span>`); return; }
       this.setGoal('The council is adjourning. Directives open at the <b>Command Centre</b> war table once everyone has left the chamber.');
-      this.explore.place('council', 1240, 1);
+      this.explore.place('council', this.near(1180), 1);
       void this.toShip('dissolve');
     };
   }
@@ -772,7 +775,7 @@ export class GameView {
       sync();
     }
     if (tok === this.tok && !tok.dead) {
-      this.explore.place('command', 640, 1);
+      this.explore.place('command', this.near(640), 1);
       await this.toShip('dissolve');
     }
   }

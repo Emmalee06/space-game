@@ -135,9 +135,9 @@ export class Explore implements Scene {
     this.onArea?.(area);
   }
 
-  say(key: string, text: string, secs = 4) { this.bubbles.set(key, { text, until: this.now + secs }); }
+  say(key: string, text: string, secs = 4) { this.bubbles.set(key, { text, until: clock() + secs }); }
 
-  private showBanner() { const a = AREAS[this.area]; this.banner = { text: a.name, sub: a.deck, at: this.now }; }
+  private showBanner() { const a = AREAS[this.area]; this.banner = { text: a.name, sub: a.deck, at: clock() }; }
 
   private camFor(x: number) { return Math.max(0, Math.min(AREAS[this.area].w - 960, x - 480 + this.dir * 70)); }
 
@@ -219,7 +219,8 @@ export class Explore implements Scene {
     const consider = (t: Target, x: number, reach: number) => {
       const d = Math.abs(x - this.x);
       const facing = (x - this.x) * this.dir >= -12;
-      const score = d + (facing ? 0 : 40);
+      // People come first: talking beats reading a terminal at the same distance.
+      const score = d + (facing ? 0 : 40) - (t.kind === 'npc' ? 30 : 0);
       if (d < reach && score < bd) { bd = score; best = t; }
     };
     for (const n of this.npcs) if (n.area === this.area) consider({ kind: 'npc', npc: n }, n.x, NPC_REACH);
@@ -278,12 +279,13 @@ export class Explore implements Scene {
   // ---- drawing ---------------------------------------------------------------
 
   draw(g: Ctx, t: number) {
-    const dt = this.last < 0 ? 0 : Math.min(0.05, t - this.last);
-    this.last = t; this.now = t;
+    // The scene clock restarts whenever the ship is shown again: never step backwards.
+    const dt = this.last < 0 || t < this.last ? 0 : Math.min(0.05, t - this.last);
+    this.last = t; this.now = clock();
     this.step(dt);
     const anim: AnimState = { doors: this.doors, alert: this.alert, data: this.data };
     drawArea(g, t, { id: this.area, camX: this.camX, anim, actors: (gg) => this.actors(gg, t) });
-    this.overlay(g, t);
+    this.overlay(g);
   }
 
   private actors(g: Ctx, t: number) {
@@ -302,11 +304,11 @@ export class Explore implements Scene {
     for (const d of draws) d.fn();
     // speech bubbles and the prompt sit over everyone
     for (const [key, b] of this.bubbles) {
-      if (b.until < t) { this.bubbles.delete(key); continue; }
+      if (b.until < this.now) { this.bubbles.delete(key); continue; }
       const x = key === 'me' ? this.x : this.npcs.find((n) => n.key === key && n.area === this.area)?.x ?? (this.avatars.get(key)?.area === this.area ? this.avatars.get(key)!.shownX : null);
       const who = key === 'me' ? this.me : this.npcs.find((n) => n.key === key)?.who ?? this.avatars.get(key)?.who;
       if (x == null || !who) continue;
-      this.bubble(g, b.text, x, headY(who) - 22, Math.min(1, (b.until - t) * 3));
+      this.bubble(g, b.text, x, headY(who) - 22, Math.min(1, (b.until - this.now) * 3));
     }
     if (this.target && !this.locked) this.prompt(g, this.target, t);
   }
@@ -368,9 +370,9 @@ export class Explore implements Scene {
 
   private get touchy() { return matchMedia('(pointer: coarse)').matches; }
 
-  private overlay(g: Ctx, t: number) {
+  private overlay(g: Ctx) {
     // room name as you walk in
-    const age = t - this.banner.at;
+    const age = this.now - this.banner.at;
     if (age < 3) {
       const a = age < 0.4 ? age / 0.4 : age > 2.3 ? Math.max(0, (3 - age) / 0.7) : 1;
       g.save(); g.globalAlpha = a;
@@ -409,6 +411,9 @@ export function route(from: AreaId, to: AreaId): DoorDef | null {
   }
   return null;
 }
+
+/** Wall-clock seconds (bubbles and banners outlive scene changes). */
+const clock = () => performance.now() / 1000;
 
 const headY = (who: WalkerId) => FLOOR - (WALKER_INFO[who].floats ? 196 : who === 'oru' ? 150 : 176);
 const hashSeed = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 997; return h / 97; };
