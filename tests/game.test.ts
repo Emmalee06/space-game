@@ -86,3 +86,35 @@ describe('game', () => {
     for (const id of Object.keys(counts)) expect(ENDINGS[id]).toBeDefined();
   });
 });
+
+describe('lobbying', () => {
+  it('lets a player lobby an AI power once per crisis, never a human one', () => {
+    const s = createGame([{ faction: 'concord', playerId: 'a', name: 'a' }, { faction: 'vanta', playerId: 'b', name: 'b' }], 7, false);
+    start(s, 0);
+    act(s, 'concord', { type: 'ready' }, 0);
+    act(s, 'vanta', { type: 'ready' }, 0);
+    expect(s.phase.kind).toBe('event');
+    // a human seat can't be lobbied
+    expect(act(s, 'concord', { type: 'persuade', target: 'vanta', choice: 'welcome' }, 0)).toBe(false);
+    // an AI seat can, once
+    expect(act(s, 'concord', { type: 'persuade', target: 'drift', choice: 'welcome' }, 0)).toBe(true);
+    const key = 'lobby:1:concord:drift';
+    expect(key in s.flags).toBe(true);
+    if (s.flags[key]) expect(s.pending.event.drift).toBe('welcome');
+    expect(act(s, 'concord', { type: 'persuade', target: 'drift', choice: 'ignore' }, 0)).toBe(false);
+    // unknown options are refused
+    expect(act(s, 'concord', { type: 'persuade', target: 'mirrow', choice: 'nonsense' }, 0)).toBe(false);
+  });
+
+  it('never talks the Mirrow into draining their own ocean', () => {
+    for (let seed = 1; seed < 40; seed++) {
+      const s = createGame([{ faction: 'halcyon', playerId: 'a', name: 'a' }], seed, false);
+      start(s, 0);
+      s.phase = { kind: 'event', era: 3, until: Number.MAX_SAFE_INTEGER };
+      s.pending.event.mirrow = 'protect';
+      s.trust.mirrow.halcyon = 5;
+      act(s, 'halcyon', { type: 'persuade', target: 'mirrow', choice: 'drill' }, 0);
+      expect(s.pending.event.mirrow).toBe('protect');
+    }
+  });
+});

@@ -5,7 +5,7 @@ import { buildNodes } from './map';
 import { resolveOrders } from './orders';
 import type { FactionId, FactionState, GameState, Order, Seat } from './types';
 import { FACTION_IDS } from './types';
-import { tension } from './util';
+import { rand, tension, trust } from './util';
 
 /**
  * The referee. Only the host runs these functions; clients send Actions and
@@ -16,17 +16,23 @@ import { tension } from './util';
 export type Action =
   | { type: 'ready' }
   | { type: 'event'; choice: string }
-  | { type: 'orders'; orders: Order[] };
+  | { type: 'orders'; orders: Order[] }
+  /** Lobby an AI-run power before the vote: it may change its answer. Once per power per crisis. */
+  | { type: 'persuade'; target: FactionId; choice: string };
 
-/** How long each phase may take in a timed (multiplayer) game, in ms. */
+/**
+ * How long each phase may take in a timed (multiplayer) game, in ms. Players
+ * spend most of it walking the ark: talking to envoys and crew, lobbying,
+ * reading terminals, before they take their seats or issue directives.
+ */
 export const TIMING = {
-  // Generous: text never auto-skips locally, so timed games leave time to read
-  // and to watch the cutscenes.
-  intro: 75_000,
+  intro: 150_000,
+  /** Time to walk the ship before a crisis vote closes (plus reading and decision time). */
+  explore: 120_000,
   lineMs: 6_500,
-  eventResult: 45_000,
-  command: 40_000,
-  commandResult: 14_000,
+  eventResult: 90_000,
+  command: 180_000,
+  commandResult: 30_000,
 };
 
 export function createGame(seats: Seat[], seed: number, timed: boolean): GameState {
@@ -64,8 +70,12 @@ export function start(s: GameState, now: number) {
 function enterEvent(s: GameState, era: number, now: number) {
   const ev = eventFor(era);
   const reading = ev.intro(s).length * TIMING.lineMs;
-  const timed = s.timed || ev.alwaysTimed;
-  s.phase = { kind: 'event', era, until: timed ? now + reading + ev.timer * 1000 + 1500 : Number.MAX_SAFE_INTEGER };
+  // Timed games leave time to explore and lobby first. A crisis that is always
+  // timed (the launch) gives only the warning, the reading and the decision.
+  const until = s.timed ? now + TIMING.explore + reading + ev.timer * 1000 + 1500
+    : ev.alwaysTimed ? now + 8000 + reading + ev.timer * 1000 + 1500
+    : Number.MAX_SAFE_INTEGER;
+  s.phase = { kind: 'event', era, until };
   s.pending.event = {};
   s.submitted = [];
   for (const f of bots(s)) { s.pending.event[f] = aiEventChoice(s, f); s.submitted.push(f); }
@@ -126,12 +136,36 @@ export function act(s: GameState, f: FactionId, a: Action, now: number): boolean
     if (!eventFor(ph.era).options.some((o) => o.id === a.choice)) return false;
     s.pending.event[f] = a.choice;
     s.submitted.push(f);
+  } else if (a.type === 'persuade') {
+    return persuade(s, f, a.target, a.choice);
   } else if (a.type === 'orders') {
     if (ph.kind !== 'command' || s.submitted.includes(f)) return false;
     s.pending.orders[f] = a.orders.slice(0, 2);
     s.submitted.push(f);
   }
   tick(s, now);
+  return true;
+}
+
+/**
+ * Lobbying. Only AI-run powers can be persuaded this way (humans have their
+ * own voices). Their answer is secret and so is the result of lobbying,
+ * except to the one who asked: the outcome is recorded as a flag.
+ */
+function persuade(s: GameState, f: FactionId, target: FactionId, choice: string): boolean {
+  const ph = s.phase;
+  if (ph.kind !== 'event' || target === f) return false;
+  const seat = s.seats.find((x) => x.faction === target);
+  if (!seat || seat.playerId) return false;
+  const key = `lobby:${ph.era}:${f}:${target}`;
+  if (key in s.flags) return false;
+  if (!eventFor(ph.era).options.some((o) => o.id === choice)) return false;
+  const p = FACTIONS[target].ai;
+  const never = (target === 'mirrow' && choice === 'drill') || (target === 'halcyon' && choice === 'strike');
+  const chance = never ? 0 : Math.max(0.08, Math.min(0.85, 0.2 + p.openness * 0.4 + s.trust[target][f] * 0.09 - p.aggression * 0.1));
+  const ok = s.pending.event[target] === choice || rand(s) < chance;
+  if (ok) { s.pending.event[target] = choice; trust(s, target, f, 1); }
+  s.flags[key] = ok;
   return true;
 }
 

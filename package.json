@@ -2,7 +2,7 @@
   "name": "elysium-space-sovereignty",
   "private": true,
   "version": "0.3.0",
-  "description": "ELYSIUM: a grand-strategy, multiplayer pixel-art game about a shared sky. Five powers, four crises, a thousand years.",
+  "description": "ELYSIUM: a story-driven, online multiplayer pixel-art RPG about a shared sky. Walk the ark, talk, lobby, vote. Four crises, a thousand years.",
   "type": "module",
   "scripts": {
     "dev": "vite",

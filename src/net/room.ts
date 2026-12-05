@@ -12,7 +12,8 @@ import type { Channel, Transport } from './transport';
  *   up    : client → host   (hello, pick, ready-up, game actions, pings)
  *   lobby : host → all      (players, factions, settings) [retained]
  *   state : host → all      (public GameState + host clock) [retained]
- *   chat  : all → all       (quick-chat for diplomacy)
+ *   chat  : all → all       (talk aboard the ark)
+ *   pos   : all → all       (where each player is walking, ~8 times a second)
  */
 
 export interface LobbyPlayer { id: string; name: string; faction: FactionId | null; seen: number }
@@ -25,7 +26,10 @@ export type UpMsg =
   | { t: 'act'; id: string; action: Action }
   | { t: 'bye'; id: string };
 
-export interface ChatMsg { from: string; fromFaction: FactionId | null; to: FactionId | null; text: string; at: number }
+/** A player's avatar aboard the ark. */
+export interface PosMsg { id: string; name: string; faction: FactionId | null; area: string; x: number; dir: 1 | -1; moving: boolean; at: number }
+
+export interface ChatMsg { from: string; fromId?: string; fromFaction: FactionId | null; to: FactionId | null; text: string; at: number }
 
 export const MIN_PLAYERS = 1;
 export const MAX_PLAYERS = 5;
@@ -41,6 +45,10 @@ export class Room {
   /** host clock minus local clock */
   clockOffset = 0;
   chat: ChatMsg[] = [];
+  /** Other players' avatars, by player id (last heard position). */
+  peers = new Map<string, PosMsg & { heard: number }>();
+  /** Called for each chat message as it arrives (speech bubbles). */
+  onChat: ((c: ChatMsg) => void) | null = null;
   error: string | null = null;
   private listeners = new Set<() => void>();
   private timers: number[] = [];
@@ -81,7 +89,12 @@ export class Room {
   pick(faction: FactionId) { this.up({ t: 'pick', id: this.id, faction }); }
   send(action: Action) { this.up({ t: 'act', id: this.id, action }); }
   say(text: string, to: FactionId | null) {
-    this.transport.publish('chat', { from: this.name, fromFaction: this.myFaction, to, text, at: Date.now() } satisfies ChatMsg);
+    this.transport.publish('chat', { from: this.name, fromId: this.id, fromFaction: this.myFaction, to, text, at: Date.now() } satisfies ChatMsg);
+  }
+
+  /** Tell everyone where this player's avatar is. */
+  sendPos(p: Omit<PosMsg, 'id' | 'name' | 'faction' | 'at'>) {
+    this.transport.publish('pos', { ...p, id: this.id, name: this.name, faction: this.myFaction, at: Date.now() } satisfies PosMsg);
   }
 
   private up(m: UpMsg) {
@@ -163,6 +176,11 @@ export class Room {
   // ---- all -----------------------------------------------------------------
 
   private onMessage(ch: Channel, msg: unknown) {
+    if (ch === 'pos') {
+      const p = msg as PosMsg;
+      if (p.id !== this.id) this.peers.set(p.id, { ...p, heard: Date.now() });
+      return;
+    }
     if (ch === 'up') { this.handleUp(msg as UpMsg); if (this.isHost) this.emit(); return; }
     if (ch === 'lobby') {
       const l = msg as Lobby;
@@ -179,6 +197,7 @@ export class Room {
       const c = msg as ChatMsg;
       if (c.to && c.to !== this.myFaction && c.fromFaction !== this.myFaction) return; // whispers
       this.chat.push(c);
+      this.onChat?.(c);
       if (this.chat.length > 40) this.chat.shift();
     }
     this.emit();

@@ -157,10 +157,10 @@ export function spiralGalaxy(g: Ctx, cx: number, cy: number, R: number, seed: nu
   g.globalAlpha = 0.5; brush(g, [[cx, cy], [cx - R * 0.15, cy - R * 0.6], [cx - R * 0.26, cy - R * 0.95]], 5, 0.5, K.pk5); g.globalAlpha = 1;
 }
 
-export type PlanetKind = 'giant' | 'ice' | 'terra' | 'foundry' | 'moon' | 'amber';
+export type PlanetKind = 'giant' | 'ice' | 'terra' | 'foundry' | 'moon' | 'amber' | 'mire' | 'city';
 
 /** A planet sprite (pixelated), lit from `light` (radians). */
-export function planetSprite(kind: PlanetKind, R: number, seed: number, opts: { light?: number; scar?: boolean; ring?: boolean; dark?: boolean } = {}): HTMLCanvasElement {
+export function planetSprite(kind: PlanetKind, R: number, seed: number, opts: { light?: number; scar?: boolean; ring?: boolean; dark?: boolean; drained?: boolean; thriving?: boolean } = {}): HTMLCanvasElement {
   const pad = Math.ceil(R * (opts.ring ? 1.9 : 1.25));
   const size = pad * 2;
   return render(size, size, 1, (g) => {
@@ -238,6 +238,27 @@ export function planetSprite(kind: PlanetKind, R: number, seed: number, opts: { 
           for (let k = 0; k < 22; k++) { g.fillStyle = r() > 0.4 ? K.amber : K.cream; g.fillRect(Math.round(x0 + gauss(r) * 14) , Math.round(y0 + gauss(r) * 8), 1.4, 1.4); }
         }
         if (opts.scar) { cel(g, oval(c - R * 0.2, c + R * 0.1, R * 0.34, R * 0.26), { base: K.rust2, shade: K.void, light: K.ember }, [4, 4], [-2, -2]); glow(g, c - R * 0.2, c + R * 0.1, R * 0.3, K.ember, 0.6); }
+      } else if (kind === 'mire') {
+        // the swamp world: teal-green marsh, brine seas, glow-lights scattered through the forest
+        fill(g, disc, opts.drained ? K.sl3 : K.tq1);
+        for (let i = 0; i < 20; i++) glow(g, c + gauss(r) * R, c + gauss(r) * R, R * 0.45, opts.drained ? (i % 2 ? K.sl4 : K.cream) : i % 2 ? K.gr3 : K.tq2, 0.55);
+        for (let i = 0; i < 8; i++) {
+          const x = c + gauss(r) * R, y = c + gauss(r) * R * 0.8, s2 = R * (0.12 + r() * 0.22);
+          const sea = smooth(Array.from({ length: 18 }, (_, j) => { const a = (j / 18) * 6.28; const q = s2 * (0.5 + r() * 0.7); return [x + Math.cos(a) * q, y + Math.sin(a) * q * 0.7] as Pt; }), true, 0.5);
+          fill(g, sea, opts.drained ? K.sl1 : K.at2);
+        }
+        for (let i = 0; i < 14; i++) { const y = c - R + r() * R * 2, pts: Pt[] = []; for (let x = c - R; x <= c + R; x += 10) pts.push([x, y + Math.sin(x * 0.05 + i) * 4]); g.globalAlpha = 0.35; brush(g, pts, 2 + r() * 3, 1, opts.drained ? K.cream : K.peri3); }
+        g.globalAlpha = 1;
+        if (!opts.drained) for (let i = 0; i < (opts.thriving ? 90 : 50); i++) { g.fillStyle = r() > 0.5 ? K.tq7 : K.gr6; g.fillRect(c + gauss(r) * R * 0.8, c + gauss(r) * R * 0.8, 1.4, 1.4); }
+      } else if (kind === 'city') {
+        // a world-city: dark plating, district grids, rivers of pink and amber light
+        fill(g, disc, K.sl1);
+        for (let i = 0; i < 14; i++) glow(g, c + gauss(r) * R, c + gauss(r) * R, R * 0.45, i % 2 ? K.vb1 : K.sl2, 0.55);
+        for (let i = -6; i <= 6; i++) { line(g, [[c - R, c + i * R * 0.16], [c + R, c + i * R * 0.16 + R * 0.1]], 0.7, K.sl0); line(g, [[c + i * R * 0.16, c - R], [c + i * R * 0.16 - R * 0.1, c + R]], 0.7, K.sl0); }
+        if (!opts.dark) {
+          for (let i = 0; i < 6; i++) { const pts: Pt[] = []; let x = c + gauss(r) * R * 0.6, y = c + gauss(r) * R * 0.6; for (let k = 0; k < 6; k++) { pts.push([x, y]); x += gauss(r) * 14; y += gauss(r) * 14; } g.globalAlpha = 0.4; line(g, pts, 4, K.pink); g.globalAlpha = 1; line(g, pts, 1.2, K.pk5); }
+          for (let i = 0; i < 260; i++) { g.fillStyle = r() > 0.6 ? K.pk5 : r() > 0.5 ? K.amber : K.cream; g.fillRect(c + gauss(r) * R * 0.85, c + gauss(r) * R * 0.85, 1.2, 1.2); }
+        }
       } else {
         fill(g, disc, K.peri0);
         for (let i = 0; i < 26; i++) { const x = c + gauss(r) * R, y = c + gauss(r) * R, s = 2 + r() * R * 0.18; cel(g, oval(x, y, s, s), { base: K.sl4, shade: K.sl3, light: K.peri3 }, [2, 2], [-1, -1]); }
@@ -252,7 +273,7 @@ export function planetSprite(kind: PlanetKind, R: number, seed: number, opts: { 
         for (let i = 0; i < 140; i++) { const a = light + Math.PI + gauss(r) * 1.1, d = r() * R * 0.95; const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d; g.fillStyle = r() > 0.4 ? K.amber : K.cream; g.fillRect(x, y, 1, 1); }
       }
       // lit limb
-      g.strokeStyle = kind === 'terra' ? K.tq6 : kind === 'giant' ? K.white : K.mist; g.lineWidth = Math.max(1.5, R * 0.018);
+      g.strokeStyle = kind === 'terra' || kind === 'mire' ? K.tq6 : kind === 'city' ? K.pk5 : kind === 'giant' ? K.white : K.mist; g.lineWidth = Math.max(1.5, R * 0.018);
       g.beginPath(); g.arc(c, c, R - R * 0.02, light - 1.2, light + 1.2); g.stroke();
     });
     ring(true);

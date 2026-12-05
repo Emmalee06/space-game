@@ -7,6 +7,7 @@ const q = new URLSearchParams(location.search);
 
 async function boot() {
   // Dev tools: ?gallery shows every portrait, ?scene=<id> previews one scene.
+  if (q.has('walkers')) { (await import('./dev/gallery')).walkerSheet(); return; }
   if (q.has('people')) { (await import('./dev/gallery')).peopleSheet(); return; }
   if (q.has('gallery') || q.get('scene')) {
     const dev = await import('./dev/gallery');

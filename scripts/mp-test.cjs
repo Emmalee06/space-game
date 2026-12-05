@@ -30,39 +30,48 @@ async function run(p, name, cardIdx, isHost, log, shots) {
   await p.waitForTimeout(1500);
   await snap('lobby');
   const t0 = Date.now();
-  let last = '';
-  for (let i = 0; i < 1500 && Date.now() - t0 < 420000; i++) {
-    await p.waitForTimeout(350);
+  let last = '', sawPeers = 0, chatted = false;
+  for (let i = 0; i < 3000 && Date.now() - t0 < 900000; i++) {
+    await p.waitForTimeout(300);
     if (isHost && await p.$('.lobby')) {
       const lbl = await p.textContent('.knob-label').catch(() => '');
       if (lbl === 'START') { await snap('lobby-ready'); await p.click('.knob'); log.push(name + ' started the game'); }
       continue;
     }
-    const info = await p.evaluate(() => { const r = window.__elysium && window.__elysium.room; const s = r && r.state; return s ? { phase: s.phase.kind + (s.phase.era || ''), sub: s.submitted.length } : null; });
+    const info = await p.evaluate(() => {
+      const e = window.__elysium; const s = e && e.room && e.room.state; if (!s) return null;
+      const v = e.view;
+      return { phase: s.phase.kind + (s.phase.era || ''), cur: v.current, busy: v.busy, voted: v.voted, sub: v.submittedLocal, ready: v.readySent, area: v.explore.area, peers: v.explore.avatars.size };
+    });
     if (!info) continue;
-    if (info.phase !== last) { last = info.phase; log.push(`${name} @${((Date.now() - t0) / 1000).toFixed(0)}s → ${info.phase}`); await p.waitForTimeout(800); await snap(info.phase); }
-    if (await p.$('.truths .btn')) { await snap('truths'); log.push(name + ' finished'); return; }
-    if (await p.$('.choices')) { const btns = await p.$$('.choice'); const pick = (name.length + i) % btns.length; await p.waitForTimeout(300 + Math.random() * 1500); await btns[pick].click().catch(() => {}); continue; }
-    if (info.phase.startsWith('command') && !info.phase.startsWith('command-') && await p.$('.order-btn:not([disabled])')) {
-      const btn = await p.$('.order-btn:not([disabled]):has-text("EXPAND")');
-      if (btn) {
-        await btn.click(); await p.waitForTimeout(250);
-        const pos = await p.evaluate(() => { const v = window.__elysium.view; const t = v.scenes.get('map').ui.targets; const id = t[t.length - 1]; const n = window.__elysium.room.state.nodes[id]; return n ? { x: n.x, y: n.y } : null; });
-        if (pos) { const bb = await (await p.$('.stage-overlay')).boundingBox(); await p.mouse.click(bb.x + (pos.x / 480) * bb.width, bb.y + (pos.y / 270) * bb.height); }
-      }
-      // Diplomacy chatter
-      const chat = await p.$('.chatbar .mini');
-      if (chat && Math.random() < 0.6) await chat.click().catch(() => {});
-      await p.waitForTimeout(400);
-      await snap(info.phase + '-orders');
-      await p.click('.knob', { timeout: 2000 }).catch(() => {});
+    sawPeers = Math.max(sawPeers, info.peers);
+    if (info.phase !== last) { last = info.phase; log.push(`${name} @${((Date.now() - t0) / 1000).toFixed(0)}s → ${info.phase} (sees ${info.peers} other envoys)`); await p.waitForTimeout(600); await snap(info.phase); }
+    if (await p.$('.truths .btn')) { await snap('truths'); log.push(`${name} finished (saw up to ${sawPeers} other players aboard)`); return; }
+    if (await p.$('.choices')) {
+      const btns = await p.$$('.choice');
+      const send = await p.$('.choice:has-text("Transmit")');
+      await p.waitForTimeout(200 + Math.random() * 800);
+      if (send && Math.random() < 0.6) await send.click().catch(() => {});
+      else await btns[(name.length + i) % btns.length].click().catch(() => {});
+      continue;
+    }
+    const knob = await p.$('.knob:not([disabled])');
+    if (knob) {
+      const lbl = await p.textContent('.knob-label', { timeout: 800 }).catch(() => '');
+      if (/LEAVE THE CHAMBER|CONTINUE|SKIP|BACK TO THE SHIP/.test(lbl)) { await p.waitForTimeout(300 + Math.random() * 1200); await p.click('.knob', { timeout: 2000 }).catch(() => {}); continue; }
+    }
+    if (info.cur === 'ship' && !info.busy) {
+      // Go somewhere useful (teleports for speed; walking is covered by the solo playtest).
+      if (!chatted && info.peers > 0) { chatted = true; await p.keyboard.press('KeyT'); await p.keyboard.type('hello from ' + name); await p.keyboard.press('Enter'); await p.waitForTimeout(500); await snap('chat'); continue; }
+      if (info.phase === 'intro' && !info.ready) { await p.evaluate(() => window.__elysium.view.explore.place('council', 900, 1)); continue; }
+      if (info.phase.startsWith('event') && !info.phase.startsWith('event-') && !info.voted) { await p.evaluate(() => window.__elysium.view.explore.place('council', 750, 1)); await p.waitForTimeout(300); await p.keyboard.press('KeyE'); continue; }
+      if (info.phase.startsWith('command') && !info.phase.startsWith('command-') && !info.sub) { await p.evaluate(() => window.__elysium.view.explore.place('command', 640, 1)); await p.waitForTimeout(300); await p.keyboard.press('KeyE'); continue; }
+      // otherwise wander
+      const k = i % 2 ? 'KeyA' : 'KeyD';
+      await p.keyboard.down(k); await p.waitForTimeout(400); await p.keyboard.up(k);
       continue;
     }
     if (await p.$('.board, .end-card')) { await p.waitForTimeout(800); await snap('end'); await p.mouse.click(640, 640); continue; }
-    if (await p.$('.knob:not([disabled])')) {
-      const lbl = await p.textContent('.knob-label', { timeout: 800 }).catch(() => '');
-      if (lbl === 'CONTINUE' || lbl === 'SKIP') { await p.waitForTimeout(500 + Math.random() * 1500); await p.click('.knob', { timeout: 2000 }).catch(() => {}); continue; }
-    }
     await p.mouse.click(640, 640).catch(() => {});
   }
   log.push(name + ' TIMED OUT in ' + last);

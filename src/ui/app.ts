@@ -31,10 +31,7 @@ export class App {
     // The game opens in the council chamber: every envoy at the table, the galaxy in the great window.
     const sc = councilScene();
     sc.p.view = galaxyHD();
-    this.stage.setMode('cinema');
     void this.stage.show(sc, 'black', 1.2);
-    this.hud.update(null, null, null);
-    this.hud.setOrders(false);
     this.hud.setKnob(null);
     this.hud.menuBtn.onclick = null;
     audio.setMood('space');
@@ -47,18 +44,19 @@ export class App {
     const code = el('input', 'code-in') as HTMLInputElement;
     code.maxLength = 4; code.placeholder = 'CODE'; code.value = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
     code.oninput = () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); };
-    const solo = el('button', 'btn primary', '◆ SOLO · VS AI');
-    const host = el('button', 'btn', 'HOST ROOM');
-    const join = el('button', 'btn', 'JOIN');
+    // Online first: host a room or join one. Solo is practice against AI envoys.
+    const host = el('button', 'btn primary', '◆ HOST ROOM');
+    const join = el('button', 'btn primary', 'JOIN');
+    const solo = el('button', 'btn', 'PRACTICE OFFLINE · VS AI');
     const seen = seenEndings().length;
     box.append(
       el('div', 'menu-row', '<span class="lbl">YOUR NAME</span>'), nameIn,
       el('div', 'menu-btns'),
-      el('div', 'menu-foot', `1 player vs AI, or 2–5 online · about 6 minutes${seen ? ` · futures found ${seen}/${Object.keys(ENDINGS).length}` : ''}`),
+      el('div', 'menu-foot', `2–5 envoys online, aboard one ship · empty seats are played by AI · about 30 minutes${seen ? ` · futures found ${seen}/${Object.keys(ENDINGS).length}` : ''}`),
     );
     const btns = box.querySelector('.menu-btns')!;
     const joinWrap = el('div', 'join-wrap'); joinWrap.append(code, join);
-    btns.append(solo, host, joinWrap);
+    btns.append(host, joinWrap, solo);
     this.hud.console.replaceChildren(box);
     const unlock = () => { audio.unlock(); this.hud.syncMute(); };
     solo.onclick = () => { unlock(); audio.sfx('confirm'); this.soloPick(); };
@@ -82,7 +80,7 @@ export class App {
 
   private soloPick() {
     this.stage.overlay.replaceChildren(this.factionCards((f) => void this.startSolo(f), () => null, null));
-    this.hud.note('<b>Choose your power.</b> The other four will be played by AI.<br><span class="dim">Every power plays by the same rules from a different place.</span>');
+    this.hud.note('<b>Choose your power.</b> You will be its envoy aboard the Elysium. The other four envoys are played by AI.');
     this.hud.setKnob('BACK');
     this.hud.onKnob = () => this.title();
   }
@@ -116,7 +114,6 @@ export class App {
       if (l.started && !room.myFaction) { this.hud.note('<b>This game already started.</b>'); return; }
       const owner = (f: FactionId) => l.players.find((p) => p.faction === f)?.name ?? null;
       this.stage.overlay.replaceChildren(this.factionCards((f) => room.pick(f), owner, room.myFaction));
-      this.hud.update(null, room, room.myFaction);
       const list = l.players.map((p) => `<span class="pl" style="--fc:${p.faction ? FACTIONS[p.faction].color : '#9a8ec0'}">${p.id === l.host ? '★ ' : ''}${escape(p.name)}${p.faction ? ' · ' + FACTIONS[p.faction].short : ''}</span>`).join('');
       const relay = (room.transport as { relay?: string }).relay;
       const invite = `${location.origin}${location.pathname}?room=${code}${relay && relay !== 'localhost' ? `&relay=${relay}` : ''}`;
@@ -152,12 +149,11 @@ export class App {
   private help() {
     const p = el('div', 'panel help');
     p.innerHTML = `<div class="banner">HOW TO PLAY</div>
-      <p><b>Lead one of five powers</b> through one decade: four crises, three command phases, then a jump of a thousand years.</p>
-      <p><b>Crises:</b> everyone answers in secret at the same time. What happens depends on what <i>everyone</i> chose.</p>
-      <p><b>Command:</b> give two orders: <b>EXPAND</b> influence, <b>FORTIFY</b> with fleets, <b>TRADE</b> and <b>PACT</b> (better when mutual), <b>SABOTAGE</b> in secret, or <b>STRIKE</b>. Then turn the <b>TRANSMIT</b> knob.</p>
-      <p><b>Worlds</b> belong to whoever has the most influence plus fleets there. Controlled worlds pay credits.</p>
-      <p><b>Tension</b> rises with every fleet and strike. At 10, somebody fires whether they meant to or not.</p>
-      <p><b>Winning</b> is complicated. The scoreboard ranks power, but the future belongs to everyone.</p>
+      <p><b>You are an envoy</b> aboard the ark Elysium, where five powers that share one sky meet. Walk the ship with <b>A/D</b> or <b>←/→</b> (<b>Shift</b> to run). Press <b>E</b> to talk, use terminals and go through doors. <b>Tab</b> opens your journal; <b>T</b> talks to everyone aboard.</p>
+      <p><b>Explore.</b> The concourse joins the bridge, the command centre, the council chamber and the observatory; the lift goes down to the crew ring: quarters, engineering, the garden. The crew and the envoys have opinions, and they remember what you do.</p>
+      <p><b>Crises.</b> Four times this decade the council meets. Talk to the envoys first: you can lobby AI envoys to change their vote. Then take your seat and answer. Everyone answers in secret; what happens depends on what <i>everyone</i> chose.</p>
+      <p><b>Directives.</b> Between crises, issue up to two at the <b>war table</b> in the Command Centre: expand, fortify, trade, pact, sabotage or strike. Pacts only bind if both sides sign; propose them in person.</p>
+      <p><b>Tension</b> rises with every fleet and strike. At 10, somebody fires whether they meant to or not. Then a thousand years pass, and you see what you made.</p>
       <p class="dim">Click anywhere to close.</p>`;
     p.classList.add('no-advance');
     p.onclick = () => p.remove();

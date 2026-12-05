@@ -10,7 +10,7 @@
  *  - OfflineTransport: single-player; messages loop back to yourself.
  */
 
-export type Channel = 'lobby' | 'state' | 'up' | 'chat';
+export type Channel = 'lobby' | 'state' | 'up' | 'chat' | 'pos';
 export type Handler = (channel: Channel, msg: unknown) => void;
 
 export interface Transport {
@@ -67,7 +67,8 @@ export class MqttTransport implements Transport {
   }
 
   publish(channel: Channel, msg: unknown, retain = false) {
-    this.client?.publish(`${this.base}/${channel}`, JSON.stringify(msg), { qos: 1, retain });
+    // Positions are frequent and disposable: fire and forget.
+    this.client?.publish(`${this.base}/${channel}`, JSON.stringify(msg), { qos: channel === 'pos' ? 0 : 1, retain });
   }
 
   close() {

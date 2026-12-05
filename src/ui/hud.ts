@@ -1,40 +1,26 @@
-import { EMBLEMS } from '../art/characters';
 import { DESIGNS, portraitOf } from '../art/ink/people';
-import { LAYOUT, paintFrame, type Box } from '../art/frame';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
-import { FACTIONS, SPEAKER_NAMES } from '../game/factions';
-import { controller } from '../game/map';
-import { ORDER_DEFS, ORDER_KINDS } from '../game/orders';
-import type { FactionId, GameState, Line, OrderKind } from '../game/types';
-import { FACTION_IDS } from '../game/types';
-import type { Room } from '../net/room';
+import { SPEAKER_NAMES } from '../game/factions';
+import type { Line, Speaker } from '../game/types';
 import { Token, canvasCopy, el, sleep, typewrite, waitInput } from './dom';
-
-const place = (e: HTMLElement, b: Box) => {
-  e.style.left = `calc(var(--u) * ${b.x})`; e.style.top = `calc(var(--u) * ${b.y})`;
-  e.style.width = `calc(var(--u) * ${b.w})`; e.style.height = `calc(var(--u) * ${b.h})`;
-  return e;
-};
 
 const VOICE: Record<string, { pitch: number; speed: number }> = {
   kite: { pitch: 1.6, speed: 24 }, oru: { pitch: 0.55, speed: 36 }, halloran: { pitch: 0.8, speed: 26 },
   quill: { pitch: 1.15, speed: 22 }, lumen: { pitch: 0.4, speed: 40 }, varga: { pitch: 1, speed: 24 }, sela: { pitch: 2, speed: 40 },
 };
 
+/** Anyone who can talk: an envoy (by speaker id) or a crew member (name + accent colour). */
+export interface Talker { name: string; accent: string; pitch?: number; speed?: number }
+
 /**
- * The console: everything around the viewport. Left = your power and the
- * other powers; right = order buttons + the transmit knob; bottom = the
- * console screen where all text lives (dark, opaque, readable).
+ * The HUD over the full-screen scene: one dialogue box at the lower centre
+ * (lines, captions and decisions all happen in it), a pill button for
+ * "continue"-style actions, and a row of system buttons at the top right.
  */
 export class Hud {
   readonly root: HTMLElement;
-  readonly console: HTMLElement;
-  private emblem = el('div', 'scr scr-emblem');
-  private stats = el('div', 'scr scr-stats');
-  private powers = el('div', 'scr scr-powers');
-  private roomBox = el('div', 'scr scr-room');
-  private btns: HTMLButtonElement[] = [];
+  readonly console = el('div', 'scr console');
   private knob = el('button', 'knob no-advance');
   private knobLabel = el('div', 'knob-label');
   private sys = el('div', 'scr scr-sys');
@@ -44,31 +30,18 @@ export class Hud {
   /** Called as a line starts (talking), finishes typing (not talking), and ends (null). */
   onSpeak: ((line: Line | null, talking: boolean) => void) | null = null;
   helpBtn = el('button', 'sys-btn no-advance', 'HOW TO PLAY');
-  onOrder: ((k: OrderKind) => void) | null = null;
   onKnob: (() => void) | null = null;
-  onPower: ((f: FactionId) => void) | null = null;
 
   constructor(private stage: Stage) {
-    paintFrame(stage.frame);
     this.root = stage.hud;
-    this.console = place(el('div', 'scr console'), LAYOUT.console);
-    place(this.emblem, LAYOUT.emblem); place(this.stats, LAYOUT.stats); place(this.powers, LAYOUT.powers); place(this.roomBox, LAYOUT.room); place(this.sys, LAYOUT.sys);
-    ORDER_KINDS.forEach((k, i) => {
-      const b = place(el('button', 'order-btn no-advance', `<span>${ORDER_DEFS[k].name}</span><small>${ORDER_DEFS[k].cost ? ORDER_DEFS[k].cost + '₵' : 'FREE'}</small>`), LAYOUT.buttons[i]) as HTMLButtonElement;
-      b.title = ORDER_DEFS[k].hint;
-      b.addEventListener('click', () => { if (!b.disabled) { audio.sfx('select'); this.onOrder?.(k); } });
-      this.btns.push(b);
-    });
-    place(this.knob, { ...LAYOUT.knob, y: LAYOUT.knob.y - 2 });
     this.knob.appendChild(this.knobLabel);
     this.knob.addEventListener('click', () => { if (!this.knob.disabled) { audio.sfx('confirm'); this.onKnob?.(); } });
     this.muteBtn.addEventListener('click', () => { audio.unlock(); audio.setMuted(!audio.muted); this.syncMute(); });
     this.fsBtn.addEventListener('click', () => stage.toggleFullscreen());
     this.sys.append(this.muteBtn, this.fsBtn, this.helpBtn, this.menuBtn);
-    this.root.append(this.emblem, this.stats, this.powers, this.roomBox, this.sys, this.knob, this.console, ...this.btns);
+    this.root.append(this.sys, this.knob, this.console);
     this.syncMute();
     this.setKnob(null);
-    this.setOrders(false);
   }
 
   syncMute() { this.muteBtn.textContent = audio.muted ? '♪ SOUND OFF' : '♪ SOUND ON'; }
@@ -79,64 +52,8 @@ export class Hud {
     this.knob.classList.toggle('glow', glow && !!label);
   }
 
-  setOrders(enabled: boolean, active: OrderKind | null = null, affordable: (k: OrderKind) => boolean = () => true) {
-    ORDER_KINDS.forEach((k, i) => {
-      const b = this.btns[i];
-      b.disabled = !enabled || !affordable(k);
-      b.classList.toggle('active', active === k);
-    });
-  }
-
-  /** Refresh the side panels from state. */
-  update(s: GameState | null, room: Room | null, me: FactionId | null) {
-    // Emblem
-    this.emblem.replaceChildren();
-    if (me) {
-      const d = FACTIONS[me];
-      this.emblem.append(canvasCopy(EMBLEMS[me], 'emb-big'), el('div', 'emb-name', d.short), el('div', 'emb-sub', 'YOU'));
-      this.emblem.style.setProperty('--fc', d.color);
-    } else this.emblem.append(el('div', 'emb-name', 'ELYSIUM'), el('div', 'emb-sub', 'SOVEREIGNTY'));
-    // Stats
-    this.stats.replaceChildren();
-    if (s && me) {
-      const worlds = Object.values(s.nodes).filter((n) => controller(n) === me).length;
-      const ships = Object.values(s.nodes).reduce((a, n) => a + n.garrison[me], 0);
-      const era = 'era' in s.phase ? s.phase.era : s.phase.kind === 'future' ? 4 : 0;
-      const tension = el('div', 'pellets');
-      for (let i = 0; i < 10; i++) tension.appendChild(el('span', `pel ${i < s.tension ? (s.tension >= 8 ? 'on red' : s.tension >= 5 ? 'on amber' : 'on') : ''}`));
-      this.stats.append(
-        row('CREDITS', `${s.factions[me].credits}₵`), row('WORLDS', String(worlds)), row('FLEETS', String(ships)),
-        el('div', 'stat-k', 'TENSION'), tension,
-        row('ERA', `${Math.max(1, era)}/4`),
-        row('LATTICE', s.lattice === 'held' ? FACTIONS[s.latticeHolder!].short : s.lattice.toUpperCase()),
-      );
-    } else if (room) this.stats.append(el('div', 'stat-k', 'STATUS'), el('div', 'stat-v small', room.state ? 'IN GAME' : 'LOBBY'));
-    // Powers
-    this.powers.replaceChildren(el('div', 'stat-k', 'POWERS'));
-    for (const f of FACTION_IDS) {
-      const d = FACTIONS[f];
-      const seat = s?.seats.find((x) => x.faction === f);
-      const lobbyP = room?.lobby.players.find((p) => p.faction === f);
-      const human = s ? !!seat?.playerId : !!lobbyP;
-      const r = el('button', `power no-advance${f === me ? ' me' : ''}`);
-      r.style.setProperty('--fc', d.color);
-      const trust = s && me && f !== me ? s.trust[f][me] : null;
-      const done = s && (s.submitted.includes(f) || s.ready.includes(f));
-      r.append(canvasCopy(EMBLEMS[f], 'emb-sm'), el('span', 'pw-name', d.short),
-        el('span', 'pw-tag', done ? '✓' : human ? (s ? '' : (lobbyP?.name ?? '').slice(0, 6)) : 'AI'));
-      if (trust !== null) r.appendChild(el('span', `pw-trust ${trust > 0 ? 'pos' : trust < 0 ? 'neg' : ''}`, trust > 0 ? '+'.repeat(Math.min(3, trust)) : trust < 0 ? '−'.repeat(Math.min(3, -trust)) : '·'));
-      if (s && s.pacts.some(([a, b]) => (a === f && b === me) || (b === f && a === me))) r.appendChild(el('span', 'pw-pact', '⛨'));
-      r.addEventListener('click', () => this.onPower?.(f));
-      this.powers.appendChild(r);
-    }
-    // Room
-    this.roomBox.replaceChildren();
-    if (room) {
-      this.roomBox.append(el('div', 'stat-k', room.transport.label === 'offline' ? 'MODE' : 'ROOM'),
-        el('div', 'room-code', room.transport.label === 'offline' ? 'SOLO' : room.code),
-        el('div', 'stat-k small', room.transport.label === 'offline' ? 'vs 4 AI powers' : `${room.lobby.players.length}/5 · ${room.isHost ? 'HOST' : 'GUEST'}`));
-    } else this.roomBox.append(el('div', 'stat-k', 'ELYSIUM'), el('div', 'room-code', 'v0.3'));
-  }
+  /** True while the dialogue box holds something the player is reading or answering. */
+  get busy() { return this.console.childElementCount > 0 && !this.console.querySelector('.note'); }
 
   // ---- Console --------------------------------------------------------------
 
@@ -174,6 +91,25 @@ export class Hud {
     await waitInput(this.stage.root, undefined, tok);
     clearInterval(anim);
     this.onSpeak?.(null, false);
+    audio.sfx('tick');
+  }
+
+  /** A line from anyone aboard (crew, envoys met in the halls). Waits for the player. */
+  async talk(who: Talker, text: string, tok: Token) {
+    if (tok.dead) return;
+    const box = el('div', 'line');
+    box.style.setProperty('--acc', who.accent);
+    const body = el('div', 'line-body');
+    const txt = el('div', 'line-text');
+    const more = el('div', 'more', 'CONTINUE ▸');
+    body.append(el('div', 'line-name', who.name.toUpperCase()), txt);
+    box.append(body, more);
+    this.console.replaceChildren(box);
+    const tw = typewrite(txt, text, who.speed ?? 24, who.pitch ?? 1);
+    await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
+    await tw.done;
+    more.classList.add('show');
+    await waitInput(this.stage.root, undefined, tok);
     audio.sfx('tick');
   }
 
@@ -261,10 +197,10 @@ export class Hud {
   }
 }
 
-function row(k: string, v: string) {
-  const r = el('div', 'stat-row');
-  r.append(el('span', 'stat-k', k), el('span', 'stat-v', v));
-  return r;
+/** An envoy or KITE as a Talker, with their voice. */
+export function envoyTalker(sp: Speaker): Talker {
+  const v = VOICE[sp] ?? VOICE.kite;
+  return { name: SPEAKER_NAMES[sp], accent: DESIGNS[sp].accent, pitch: v.pitch, speed: v.speed };
 }
 
 export { sleep };

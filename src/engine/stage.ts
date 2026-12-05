@@ -1,4 +1,4 @@
-import { FH, FW, H, HH, HW, VP, W, bayer, canvas, ctx2d, type Ctx } from './paint';
+import { FH, FW, H, HH, HW, W, bayer, canvas, ctx2d, type Ctx } from './paint';
 
 /**
  * A scene draws itself every frame. `t` is seconds since the scene started.
@@ -11,8 +11,6 @@ export interface Scene {
 }
 
 export type Transition = 'cut' | 'dissolve' | 'black' | 'glitch' | 'white';
-/** console: the viewport sits inside the console bezel. cinema: the artwork fills the whole screen. */
-export type StageMode = 'console' | 'cinema';
 
 interface ActiveTransition {
   kind: Transition;
@@ -41,17 +39,15 @@ export function ditherPattern(g: Ctx, level: number, color: string): CanvasPatte
 
 /**
  * The Stage owns the canvas, scales it to fill the window, runs the render
- * loop, and performs transitions. In console mode the artwork sits inside the
- * console bezel; in cinema mode it fills the screen and the HUD steps aside.
- * UI is a DOM overlay sized in frame pixels via the CSS variable --u.
+ * loop, and performs transitions. The artwork fills the screen; UI is a DOM
+ * overlay sized in 640x360 units via the CSS variable --u.
  */
 export class Stage {
   readonly root: HTMLElement;
   /** Overlay exactly covering the artwork. */
   readonly overlay: HTMLElement;
-  /** Layer covering the whole console frame (HUD panels, buttons). */
+  /** Layer over the whole screen for HUD widgets. */
   readonly hud: HTMLElement;
-  readonly frame: HTMLCanvasElement;
   private cv: HTMLCanvasElement;
   private g: Ctx;
   private lo = canvas(W, H);
@@ -63,7 +59,6 @@ export class Stage {
   private trans: ActiveTransition | null = null;
   private now = 0;
   private tintCache = new Map<string, HTMLCanvasElement>();
-  mode: StageMode = 'console';
   glitch = 0;
   holdGlitch = 0;
   shake = 0;
@@ -75,17 +70,14 @@ export class Stage {
     this.cv = canvas(HW, HH);
     this.cv.className = 'stage-canvas';
     this.g = ctx2d(this.cv);
-    this.frame = canvas(FW, FH);
-    this.frame.className = 'stage-frame';
     this.overlay = document.createElement('div');
     this.overlay.className = 'stage-overlay';
     this.hud = document.createElement('div');
     this.hud.className = 'stage-hud';
     this.root = document.createElement('div');
-    this.root.className = 'stage';
-    this.root.style.setProperty('--vx', String(VP.x));
-    this.root.style.setProperty('--vy', String(VP.y));
-    this.root.append(this.frame, this.cv, this.overlay, this.hud);
+    // The artwork always fills the screen: there is no console frame.
+    this.root.className = 'stage cinema';
+    this.root.append(this.cv, this.overlay, this.hud);
     parent.appendChild(this.root);
     const fit = () => this.fit();
     window.addEventListener('resize', fit);
@@ -109,11 +101,6 @@ export class Stage {
   }
 
   get time() { return this.now - this.sceneStart; }
-
-  setMode(m: StageMode) {
-    this.mode = m;
-    this.root.classList.toggle('cinema', m === 'cinema');
-  }
 
   toggleFullscreen() {
     if (document.fullscreenElement) void document.exitFullscreen?.();
