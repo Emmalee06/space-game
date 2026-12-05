@@ -30,6 +30,7 @@ export class Hud {
   private feed = el('div', 'hud-feed');
   private toasts = el('div', 'hud-toasts');
   private keys = el('div', 'hud-keys');
+  private call = el('button', 'hud-call btn hidden');
   private roomBanner = el('div', 'room-banner');
   private proposal = el('div', 'proposal panel hidden');
   private dlg = el('div', 'dialogue panel hidden');
@@ -47,7 +48,10 @@ export class Hud {
   private dlgAdvance: (() => void) | null = null;
   private seenFeed = 0;
   private seenToasts = 0;
-  private lastSecond = -1;
+  private topKey = '';
+  private journalTab = 0;
+  private stripTw: { skip: () => void } | null = null;
+  private stripTyping = false;
   private councilSel = 0;
   private councilAccuse: string | null = null;
   private councilKey = '';
@@ -65,8 +69,12 @@ export class Hud {
       if (e.key === 'Enter') { const v = this.chatInput.value; this.chatInput.value = ''; this.closePanel(); if (v.trim()) gc.room.say(v, gc.x, gc.y); }
       if (e.key === 'Escape') { this.chatInput.value = ''; this.closePanel(); }
     });
-    this.keys.innerHTML = '<b>WASD</b> move <b>E</b> interact <b>1 2 3</b> abilities <b>4</b> team-up <b>Enter</b> talk <b>J</b> journal';
-    this.root.append(this.world, this.top, this.me, this.sectors, this.bar, this.feed, this.toasts, this.keys, this.roomBanner, this.strip, this.proposal, this.dlg, this.menuEl, this.councilEl, this.journalEl, this.chatEl);
+    this.keys.innerHTML = '<button class="btn ghost small-btn" data-j><span class="key">J</span>Journal</button><button class="btn ghost small-btn" data-say><span class="key">↵</span>Say</button>';
+    (this.keys.querySelector('[data-j]') as HTMLElement).onclick = () => this.openJournal();
+    (this.keys.querySelector('[data-say]') as HTMLElement).onclick = () => { if (gc.state?.phase === 'explore' || gc.state?.phase === 'gather') this.openChat(); };
+    this.call.onclick = () => this.onCall();
+    this.strip.onclick = () => this.advanceStrip();
+    this.root.append(this.world, this.top, this.call, this.me, this.sectors, this.bar, this.feed, this.toasts, this.keys, this.roomBanner, this.strip, this.proposal, this.dlg, this.menuEl, this.councilEl, this.journalEl, this.chatEl);
     ui.append(this.root);
     this.off = gc.room.on(() => this.onRoom());
     this.seenToasts = gc.room.toasts.length;
@@ -85,9 +93,17 @@ export class Hud {
       return this.menuKeys(k);
     }
     if (this.panel === 'menu') { if (k === 'escape') { this.closePanel(); return true; } return this.menuKeys(k); }
-    if (this.panel === 'journal') { if (k === 'escape' || k === 'j' || k === 'tab') this.closePanel(); return true; }
+    if (this.panel === 'journal') {
+      if (k === 'escape' || k === 'j' || k === 'tab') this.closePanel();
+      else if (k === 'arrowright' || k === 'd' || k === 'arrowleft' || k === 'a') { this.journalTab = (this.journalTab + (k === 'arrowleft' || k === 'a' ? 2 : 1)) % 3; this.openJournal(); }
+      return true;
+    }
     const s = this.gc.state;
-    if (s?.phase === 'council' && s.meeting && this.gc.hostNow() >= s.meeting.scriptEnds) return this.councilKeys(k);
+    if ((s?.phase === 'council' && !this.gc.ballotOpen()) || s?.phase === 'result') {
+      if (k === 'e' || k === ' ' || k === 'enter') { this.advanceStrip(); return true; }
+      return k !== 'j' && k !== 'tab' ? false : (this.openJournal(), true);
+    }
+    if (s?.phase === 'council' && s.meeting) return this.councilKeys(k);
     if (k === 'enter' && (s?.phase === 'explore' || s?.phase === 'gather')) { this.openChat(); return true; }
     if (k === 'j' || k === 'tab') { this.openJournal(); return true; }
     return false;
@@ -345,30 +361,35 @@ export class Hud {
     const name = (id: string | null) => s.players.find((p) => p.id === id)?.name ?? 'someone';
     const friends = Object.entries(sec?.rap ?? {}).filter(([, v]) => (v ?? 0) >= 2).map(([k]) => NPC[k as NpcId]?.name).filter(Boolean);
     const deals = gc.deals();
-    this.journalEl.classList.remove('hidden');
-    this.journalEl.innerHTML = `
-      <div class="j-col">
-        <div class="dlg-name" style="--c:${c.color}">${c.name}, ${c.title}</div>
+    const maxSchemes = me.char === 'nix' ? 3 : 2;
+    const tabs = ['Goals', 'Deals & evidence', 'What you know'];
+    const pages = [
+      `<div class="dlg-name" style="--c:${c.color}">${c.name}, ${c.title}</div>
         <div class="small dim">${esc(c.personality)}</div>
-        <div class="j-h">Public goal (everyone knows)</div><div class="small">${esc(c.faction)}</div>
-        <div class="j-h">Private objective (only you)</div><div class="agenda">${esc(sec?.objective ?? '…')}</div>
-        <div class="j-h">Schemes left this chapter</div><div class="small">${'◆'.repeat(sec?.schemes ?? 0)}${'◇'.repeat(Math.max(0, (me.char === 'nix' ? 3 : 2) - (sec?.schemes ?? 0)))} <span class="dim">Secret actions you can take through people on the ship. They can leave evidence.</span></div>
+        <div class="j-h">Your secret objective</div><div class="agenda">${esc(sec?.objective ?? '…')}</div>
+        <div class="j-h">Public goal</div><div>${esc(c.faction)}</div>
+        <div class="j-row"><div><div class="j-h">Influence</div><div class="j-big">${Math.floor(me.influence)}</div></div>
+          <div><div class="j-h">Support</div><div class="j-big">${me.support >= 0 ? '+' : ''}${me.support}</div></div>
+          <div><div class="j-h">Schemes left</div><div class="j-big">${'◆'.repeat(sec?.schemes ?? 0)}<span class="dim">${'◇'.repeat(Math.max(0, maxSchemes - (sec?.schemes ?? 0)))}</span></div></div></div>
+        <div class="small dim">Schemes are secret actions you take through people on the ship. They can leave evidence.</div>
         <div class="j-h">Abilities</div>
-        ${c.abilities.map((a, i) => `<div class="j-ab"><b>${i + 1} ${ABILITIES[a].name}</b> ${esc(ABILITIES[a].howTo)}</div>`).join('')}
+        ${c.abilities.map((a, i) => `<div class="j-ab"><span class="key">${i + 1}</span><b>${ABILITIES[a].name}</b> ${esc(ABILITIES[a].howTo)}</div>`).join('')}
         <div class="j-h">Strong in</div><div class="small">${esc(c.advantage)}</div>
-        <div class="j-h">Weak spot</div><div class="small">${esc(c.weakness)}</div>
-      </div>
-      <div class="j-col">
-        <div class="j-h">Deals</div>
-        ${deals.length ? deals.map((d) => `<div class="small">With <b>${esc(name(d.partner))}</b>${d.al.combo ? ` · ${COMBOS[d.al.combo].name}` : ''}${d.al.used ? ` · pot ${d.al.pot}, you get ${d.al.a === me.id ? d.al.split : 100 - d.al.split}%${d.al.settled ? ' (settled)' : ' at the council'}` : d.canCombo ? ' · ready (press 4 next to them)' : ''}</div>`).join('') : '<div class="small dim">No alliances yet.</div>'}
+        <div class="j-h">Weak spot</div><div class="small">${esc(c.weakness)}</div>`,
+      `<div class="j-h">Alliances</div>
+        ${deals.length ? deals.map((d) => `<div>With <b>${esc(name(d.partner))}</b>${d.al.combo ? ` · ${COMBOS[d.al.combo].name}` : ''}${d.al.used ? ` · pot ${d.al.pot}, you get ${d.al.a === me.id ? d.al.split : 100 - d.al.split}%${d.al.settled ? ' (settled)' : ' at the council'}` : d.canCombo ? ' · team-up ready (press 4 next to them)' : ''}</div>`).join('') : '<div class="dim">No alliances yet. Walk up to another player and press E.</div>'}
         <div class="j-h">Evidence</div>
-        ${sec?.evidence.length ? sec.evidence.map((e) => `<div class="intel ev"><b>${e.actor ? esc(name(e.actor)) : 'Someone'}</b> ${esc(e.how)}${e.target ? ` <span class="dim">(against ${esc(name(e.target))})</span>` : ''}</div>`).join('') : '<div class="small dim">None. The cameras and the people on this ship notice things. Ask them.</div>'}
-        ${sec && Object.keys(sec.known).length ? `<div class="j-h">Other people's objectives</div>${Object.entries(sec.known).map(([id, t]) => `<div class="small"><b>${esc(name(id))}</b>: ${esc(t)}</div>`).join('')}` : ''}
+        ${sec?.evidence.length ? sec.evidence.map((e) => `<div class="intel ev"><b>${e.actor ? esc(name(e.actor)) : 'Someone'}</b> ${esc(e.how)}${e.target ? ` <span class="dim">(against ${esc(name(e.target))})</span>` : ''}</div>`).join('') : '<div class="dim">None yet. The cameras and the people on this ship notice things. Ask them.</div>'}
+        ${friends.length ? `<div class="j-h">On your side</div><div>${friends.map((f) => esc(f!)).join(', ')}</div>` : ''}`,
+      `${sec && Object.keys(sec.known).length ? `<div class="j-h">Other people's objectives</div>${Object.entries(sec.known).map(([id, t]) => `<div><b>${esc(name(id))}</b>: ${esc(t)}</div>`).join('')}` : ''}
         <div class="j-h">What you've learned</div>
-        ${sec?.intel.length ? sec.intel.map((i) => `<div class="intel"><b>${esc(i.title)}</b><div>${esc(i.text)}</div></div>`).join('') : '<div class="small dim">Nothing yet. People on this ship know things.</div>'}
-        ${friends.length ? `<div class="j-h">On your side</div><div class="small">${friends.map((f) => esc(f!)).join(', ')}</div>` : ''}
-      </div>
-      <div class="j-close small dim">J or Esc to close</div>`;
+        ${sec?.intel.length ? sec.intel.map((i) => `<div class="intel"><b>${esc(i.title)}</b><div>${esc(i.text)}</div></div>`).join('') : '<div class="dim">Nothing yet. People on this ship know things.</div>'}`,
+    ];
+    this.journalEl.classList.remove('hidden');
+    this.journalEl.innerHTML = `<div class="tabs">${tabs.map((t, i) => `<button class="tab ${i === this.journalTab ? 'on' : ''}" data-t="${i}">${t}</button>`).join('')}<button class="tab-x" data-x>✕</button></div>
+      <div class="j-page">${pages[this.journalTab]}</div>`;
+    this.journalEl.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => (b.onclick = () => { this.journalTab = Number(b.dataset.t); audio.sfx('blip'); this.openJournal(); }));
+    (this.journalEl.querySelector('[data-x]') as HTMLElement).onclick = () => this.closePanel();
   }
 
   private openChat() {
@@ -379,46 +400,55 @@ export class Hud {
 
   // ---- council ----------------------------------------------------------------
 
-  /** Who is talking in the chamber, as a strip at the bottom with a portrait. */
+  /** Who is talking in the chamber: a strip at the bottom with a portrait.
+   *  While you're reading (the script, the reactions) it waits for a click. */
   private paintStrip() {
     const gc = this.gc, s = gc.state!;
-    let who = '', text = '', npc = true, mood: Mood = 'neutral';
-    const sp = gc.speaker();
-    if (sp) { who = sp.who; text = sp.text; npc = sp.npc; }
-    else if (s.phase === 'result') {
-      const res = s.council[s.council.length - 1];
-      const elapsed = gc.hostNow() - s.phaseStart;
-      if (res && elapsed < 7000) {
-        if (res.accused && elapsed > 3500) {
-          const p = s.players.find((x) => x.id === res.accused!.id);
-          who = 'bread'; text = res.accused.guilty ? `The evidence against ${p?.name} holds. Noted, and not forgotten.` : `Nothing sticks to ${p?.name}. The accusers should apologise.`;
-        } else { who = res.react[0]; text = res.react[1]; }
-      }
-    }
-    if (!who) { this.strip.classList.add('hidden'); this.stripKey = ''; return; }
-    const key = who + '|' + text;
+    const reading = (s.phase === 'council' && !gc.ballotOpen()) || s.phase === 'result';
+    const sp: { who: string; text: string; npc?: boolean } | null = s.phase === 'result' ? gc.reaction() : gc.speaker();
+    if (!sp) { this.strip.classList.add('hidden'); this.stripKey = ''; return; }
+    const r = gc.script();
+    const key = sp.who + '|' + sp.text + '|' + reading + '|' + (r?.idx ?? '');
     if (key === this.stripKey) return;
     this.stripKey = key;
     this.strip.classList.remove('hidden');
+    this.strip.classList.toggle('reading', reading);
     this.strip.innerHTML = '';
-    const p = !npc ? s.players.find((x) => x.id === who) : null;
-    if (p) mood = gc.state!.players.find((x) => x.id === p.id)?.mood ?? 'neutral';
-    const pic = p ? portrait(p.char, mood, 48) : NPC[who as NpcId] ? this.npcPortrait(who as NpcId) : null;
+    const p = s.players.find((x) => x.id === sp.who);
+    const mood: Mood = p?.mood ?? 'neutral';
+    const pic = p ? portrait(p.char, mood, 48) : NPC[sp.who as NpcId] ? this.npcPortrait(sp.who as NpcId) : null;
     if (pic) this.strip.append(copy(pic, 'dlg-portrait'));
     const body = el('div', 'dlg-body');
-    const nm = p ? p.name : NPC[who as NpcId]?.name ?? who;
+    const nm = p ? p.name : NPC[sp.who as NpcId]?.name ?? sp.who;
     body.append(el('div', 'dlg-name', esc(nm)));
     const t = el('div', 'dlg-text');
     body.append(t);
     this.strip.append(body);
     if (p) this.strip.style.setProperty('--c', CHARACTERS[p.char].color); else this.strip.style.removeProperty('--c');
-    typewrite(t, text, 18, NPC[who as NpcId]?.pitch ?? 1);
+    const more = el('div', 'dlg-more hidden', '▼');
+    if (reading) {
+      const skip = el('button', 'strip-skip', 'Skip ▸▸');
+      skip.onclick = (e) => { e.stopPropagation(); if (s.phase === 'council') gc.advanceScript(true); else gc.advanceReaction(true); audio.sfx('blip'); };
+      this.strip.append(skip, more);
+    }
+    const tw = typewrite(t, sp.text, 18, NPC[sp.who as NpcId]?.pitch ?? 1);
+    this.stripTw = tw; this.stripTyping = true;
+    void tw.done.then(() => { if (this.stripTw === tw) { this.stripTyping = false; more.classList.remove('hidden'); } });
+  }
+
+  /** Click / E on the strip: finish the line, or go to the next one. */
+  private advanceStrip() {
+    const gc = this.gc, s = gc.state;
+    if (!s) return;
+    if (this.stripTyping) { this.stripTw?.skip(); return; }
+    if (s.phase === 'council' && !gc.ballotOpen()) { gc.advanceScript(); audio.sfx('blip'); }
+    else if (s.phase === 'result') { gc.advanceReaction(); audio.sfx('blip'); }
   }
 
   private paintCouncil() {
     const gc = this.gc, s = gc.state!, me = gc.mePlayer!;
     const m = s.meeting;
-    const open = s.phase === 'council' && !!m && gc.hostNow() >= m.scriptEnds;
+    const open = s.phase === 'council' && !!m && gc.ballotOpen();
     if (!open) { this.councilEl.classList.add('hidden'); this.councilKey = ''; return; }
     const ch = CHAPTERS[s.chapter];
     const intel = new Set((gc.room.secret?.intel ?? []).map((i) => i.id));
@@ -434,53 +464,67 @@ export class Hud {
     const proposals = new Map(m!.statements.filter((x) => x.kind === 'propose').map((x) => [x.opt!, x.by]));
     const accusedMe = m!.statements.some((x) => x.kind === 'accuse' && x.target === me.id);
     this.councilEl.innerHTML = `<div class="c-q">${esc(ch.question)}</div>`;
-    // Ballot options
+    // What's been said, so nothing scrolls away.
+    if (m!.statements.length) {
+      const log = el('div', 'c-log');
+      for (const st of m!.statements.slice(-3)) {
+        const p = s.players.find((x) => x.id === st.by);
+        const d = el('div', '');
+        d.innerHTML = `<b style="color:${p ? CHARACTERS[p.char].colorHi : '#fff'}">${esc(p?.name ?? '')}</b> ${esc(gc.statementText(st.by, st.kind, st.opt, st.target, st.evidence))}`;
+        log.append(d);
+      }
+      this.councilEl.append(log);
+    }
+    if (me.voted) {
+      this.councilEl.append(el('div', 'c-wait', `Your ballot is in. Waiting for the others: ${voted}/${s.players.filter((p) => p.connected).length} have voted.`));
+      return;
+    }
+    // 1. Choose
     const list = el('div', 'opts c-list');
     opts.forEach((o, i) => {
       const b = el('button', 'opt c-opt' + (i === this.councilSel ? ' sel' : ''));
       const special = o.chars ? '<span class="tag">NEGOTIATE</span>' : o.needIntel ? '<span class="tag">YOU KNOW THIS</span>' : '';
       const by = proposals.get(o.id);
       b.innerHTML = `<span class="opt-n">${i + 1}</span>${special}<b>${esc(o.label)}</b>${by ? ` <span class="c-by">proposed by ${esc(name(by))}</span>` : ''}<div class="c-hint">${esc(o.hint)}</div>`;
-      b.onclick = () => { this.councilSel = i; this.councilKey = ''; this.paintCouncil(); };
+      b.onclick = () => { this.councilSel = i; this.councilKey = ''; this.paintCouncil(); audio.sfx('blip'); };
       list.append(b);
     });
     this.councilEl.append(list);
-    if (!me.voted) {
-      // Speak
-      const speak = el('div', 'c-speak');
-      const left = 4 - mine.length;
-      speak.innerHTML = `<span class="small dim">Speak (${left} left):</span>`;
-      const btn = (label: string, fn: () => void, on = true, cls = '') => { const b = el('button', 'chip ' + cls, esc(label)); b.disabled = !on || left <= 0; b.onclick = () => { fn(); audio.sfx('select'); }; speak.append(b); };
-      btn('P · Propose this', () => gc.room.send({ a: 'state', kind: 'propose', opt: opts[this.councilSel]?.id }), !mine.some((x) => x.kind === 'propose'));
-      if (accusedMe) btn('Defend yourself', () => gc.room.send({ a: 'state', kind: 'defend' }), !mine.some((x) => x.kind === 'defend'), 'warn');
-      for (const p of s.players) {
-        if (p.id === me.id) continue;
-        const hasProp = m!.statements.some((x) => x.by === p.id && x.kind === 'propose');
-        const said = (k: string) => mine.some((x) => x.kind === k && x.target === p.id);
-        const row = el('span', 'c-pl');
-        row.style.setProperty('--c', CHARACTERS[p.char].colorHi);
-        row.append(el('b', '', esc(p.name)));
-        speak.append(row);
-        if (hasProp) { btn('back', () => gc.room.send({ a: 'state', kind: 'support', target: p.id }), !said('support') && !said('oppose')); btn('oppose', () => gc.room.send({ a: 'state', kind: 'oppose', target: p.id }), !said('support') && !said('oppose')); }
-        btn('accuse', () => { gc.room.send({ a: 'state', kind: 'accuse', target: p.id }); this.councilAccuse = p.id; }, !mine.some((x) => x.kind === 'accuse'), 'bad');
-      }
-      this.councilEl.append(speak);
-      // Vote
-      const acc = el('div', 'c-accuse');
-      acc.innerHTML = '<span class="small dim">Secret ballot. Also vote to expose:</span>';
-      const pick = (id: string | null, label: string) => {
-        const b = el('button', 'chip' + (this.councilAccuse === id ? ' on' : ''), esc(label));
-        b.onclick = () => { this.councilAccuse = id; this.councilKey = ''; this.paintCouncil(); };
-        acc.append(b);
-      };
-      pick(null, 'Nobody');
-      s.players.filter((p) => p.id !== me.id).forEach((p) => pick(p.id, p.name));
-      const cast = el('button', 'btn cast', `Vote: ${esc(opts[this.councilSel]?.label ?? '')} (Enter)`);
-      cast.onclick = () => this.castVote();
-      this.councilEl.append(acc, cast);
-    } else {
-      this.councilEl.append(el('div', 'c-wait', `Your ballot is in. ${voted}/${s.players.filter((p) => p.connected).length} have voted.`));
+    // 2. Speak (optional)
+    const left = 4 - mine.length;
+    const speak = el('div', 'c-speak');
+    speak.append(el('div', 'c-h', `Speak <span class="dim">· optional · ${left} left</span>`));
+    const btn = (host: HTMLElement, label: string, fn: () => void, on = true, cls = '') => { const b = el('button', 'chip ' + cls, esc(label)); b.disabled = !on || left <= 0; b.onclick = () => { fn(); audio.sfx('select'); }; host.append(b); };
+    const row0 = el('div', 'c-row');
+    btn(row0, 'Propose the selected option', () => gc.room.send({ a: 'state', kind: 'propose', opt: opts[this.councilSel]?.id }), !mine.some((x) => x.kind === 'propose'));
+    if (accusedMe) btn(row0, 'Defend yourself', () => gc.room.send({ a: 'state', kind: 'defend' }), !mine.some((x) => x.kind === 'defend'), 'warn');
+    speak.append(row0);
+    for (const p of s.players) {
+      if (p.id === me.id) continue;
+      const hasProp = m!.statements.some((x) => x.by === p.id && x.kind === 'propose');
+      const said = (k: string) => mine.some((x) => x.kind === k && x.target === p.id);
+      const row = el('div', 'c-row');
+      const nmEl = el('span', 'c-pl', esc(p.name));
+      nmEl.style.setProperty('--c', CHARACTERS[p.char].colorHi);
+      row.append(nmEl);
+      if (hasProp) { btn(row, 'Back them', () => gc.room.send({ a: 'state', kind: 'support', target: p.id }), !said('support') && !said('oppose')); btn(row, 'Oppose', () => gc.room.send({ a: 'state', kind: 'oppose', target: p.id }), !said('support') && !said('oppose')); }
+      btn(row, 'Accuse', () => { gc.room.send({ a: 'state', kind: 'accuse', target: p.id }); this.councilAccuse = p.id; }, !mine.some((x) => x.kind === 'accuse'), 'bad');
+      speak.append(row);
     }
+    this.councilEl.append(speak);
+    // 3. Vote
+    const acc = el('div', 'c-accuse');
+    acc.append(el('div', 'c-h', 'Also vote to expose a schemer <span class="dim">· optional</span>'));
+    const pick = (id: string | null, label: string) => {
+      const b = el('button', 'chip' + (this.councilAccuse === id ? ' on' : ''), esc(label));
+      b.onclick = () => { this.councilAccuse = id; this.councilKey = ''; this.paintCouncil(); };
+      acc.append(b);
+    };
+    pick(null, 'Nobody');
+    s.players.filter((p) => p.id !== me.id).forEach((p) => pick(p.id, p.name));
+    const cast = el('button', 'btn big cast', `Cast secret vote <span class="key">↵</span>`);
+    cast.onclick = () => this.castVote();
+    this.councilEl.append(acc, cast);
   }
 
   private councilKeys(k: string) {
@@ -503,6 +547,14 @@ export class Hud {
     if (!id) return;
     this.gc.room.send({ a: 'vote', opt: id, accuse: this.councilAccuse });
     audio.sfx('confirm');
+  }
+
+  /** C / the button: call the council (explore) or take your seat (gather). */
+  onCall() {
+    const s = this.gc.state;
+    if (this.panel) return;
+    if (s?.phase === 'explore') this.gc.toggleReady();
+    else if (s?.phase === 'gather') this.gc.goToSeat();
   }
 
   // ---- toasts, feed, banners ---------------------------------------------------
@@ -567,7 +619,7 @@ export class Hud {
     }
     // Speech bubble over the current council speaker.
     const sp = gc.speaker();
-    if (sp) {
+    if (sp && (sp.npc || now - (sp.at ?? 0) < 4000)) {
       const at = gc.stagePos(sp.who);
       if (at) {
         const e = this.label('bubble council-bubble');
@@ -605,26 +657,33 @@ export class Hud {
     for (let i = this.used; i < this.pool.length; i++) this.pool[i].style.display = 'none';
 
     // ---- HUD
-    const sec = Math.max(0, Math.ceil((s.phaseEnds - now) / 1000));
-    if (sec !== this.lastSecond || t % 0.5 < 0.02) {
-      this.lastSecond = sec;
-      if (sec <= 10 && sec > 0 && s.phase === 'explore') audio.sfx('tick');
-      const ch = CHAPTERS[s.chapter];
-      const tens = Math.round(s.tension);
-      const seated = s.players.filter((p) => p.seated).length;
-      const scriptOn = s.phase === 'council' && s.meeting && now < s.meeting.scriptEnds;
-      const obj = s.phase === 'gather' ? (me?.seated ? `Seated. Waiting for the others… ${seated}/${s.players.length}` : 'The bell rang. Go to the Council Chamber.')
-        : s.phase === 'council' ? (scriptOn ? 'The council is in session.' : 'Make your case, then vote. Nobody sees your ballot.')
-        : s.phase === 'result' ? 'The council has decided.' : ch.objective;
-      const timer = s.phase === 'gather' ? 'DOORS CLOSE IN' : s.phase === 'council' ? (scriptOn ? 'BALLOT OPENS' : 'VOTE') : s.phase === 'result' ? '' : 'COUNCIL IN';
+    const ch = CHAPTERS[s.chapter];
+    const tens = Math.round(s.tension);
+    const humans = s.players.filter((p) => p.connected && !p.bot);
+    const nReady = humans.filter((p) => s.ready.includes(p.id)).length;
+    const seated = s.players.filter((p) => p.seated).length;
+    const meReady = !!me && s.ready.includes(me.id);
+    const reading = s.phase === 'council' && !gc.ballotOpen();
+    const obj = s.phase === 'gather' ? (me?.seated ? 'Waiting for everyone to sit down.' : 'The council is meeting. Go to the Council Chamber.')
+      : s.phase === 'council' ? (reading ? 'The council is in session.' : me?.voted ? 'Waiting for the last ballots.' : 'Make your case, then cast your secret vote.')
+      : s.phase === 'result' ? 'The council has decided.' : ch.objective;
+    const topKey = `${s.chapter}|${s.phase}|${obj}|${tens}`;
+    if (topKey !== this.topKey) {
+      this.topKey = topKey;
       this.top.innerHTML = `
         <div class="hud-chapter">${esc(ch.title)}</div>
         <div class="hud-obj">${esc(obj)}</div>
-        ${timer ? `<div class="hud-timer ${sec <= 10 ? 'warn' : ''}">${timer} ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}</div>` : ''}
-        <div class="tension"><span>TENSION</span><div class="tbar"><div class="tfill ${tens >= 75 ? 'crit' : tens >= 40 ? 'warn' : ''}" style="width:${tens}%"></div></div><span class="tnum">${tens}</span></div>`;
-      if (me) this.paintMe(me);
-      this.paintSectors();
+        <div class="tension" title="When tension reaches 100, the peace breaks."><span>TENSION</span><div class="tbar"><div class="tfill ${tens >= 75 ? 'crit' : tens >= 40 ? 'warn' : ''}" style="width:${tens}%"></div></div><span class="tnum">${tens}</span></div>`;
     }
+    // The one button that moves the game on.
+    let call = '';
+    if (s.phase === 'explore') call = meReady ? `<span class="key">C</span>Ready ✓ · waiting ${nReady}/${humans.length}` : `<span class="key">C</span>Call the council${humans.length > 1 && nReady ? ` · ${nReady}/${humans.length} ready` : ''}`;
+    else if (s.phase === 'gather') call = me?.seated ? `Seated · ${seated}/${s.players.length}` : '<span class="key">C</span>Take my seat';
+    this.call.classList.toggle('hidden', !call || !!this.panel);
+    this.call.classList.toggle('on', meReady || (s.phase === 'gather' && !!me?.seated));
+    if (this.call.innerHTML !== call) this.call.innerHTML = call;
+    if (me) this.paintMe(me);
+    if (t % 0.5 < 0.02 || !this.sectors.innerHTML) this.paintSectors();
     // Feed
     const fresh = s.feed.filter((f) => f.id > this.seenFeed);
     for (const f of fresh) {
@@ -632,9 +691,9 @@ export class Hud {
       const e = el('div', `feed-item ${f.kind}`, esc(f.text));
       this.feed.append(e);
       if (f.kind === 'bad') audio.sfx('glitch'); else if (f.kind !== 'alert') audio.sfx('radio');
-      setTimeout(() => e.classList.add('out'), 9000);
-      setTimeout(() => e.remove(), 9800);
-      while (this.feed.children.length > 5) this.feed.firstChild?.remove();
+      setTimeout(() => e.classList.add('out'), 14000);
+      setTimeout(() => e.remove(), 14800);
+      while (this.feed.children.length > 3) this.feed.firstChild?.remove();
     }
   }
 
@@ -656,14 +715,19 @@ export class Hud {
       this.meKey = me.char + mood;
       this.me.innerHTML = '';
       this.me.append(copy(portrait(me.char, mood, 48), 'me-portrait'), el('div', 'me-info'));
+      this.me.onclick = () => this.openJournal();
     }
     const held = SECTORS.filter((s) => this.gc.state!.sectors[s.id].owner === me.id).length;
-    const sec = this.gc.room.secret;
-    (this.me.querySelector('.me-info') as HTMLElement).innerHTML = `
+    const status = [
+      me.booster ? 'Booster' : '', me.shieldUntil > now ? 'Shielded' : '', me.disguiseUntil > now ? 'Disguised' : '',
+      me.jamUntil > now ? '<span class="red">Jammed</span>' : '', me.exposed ? '<span class="red">Exposed</span>' : '',
+    ].filter(Boolean).join(' · ');
+    const html = `
       <div class="dlg-name" style="--c:${c.color}">${esc(me.name)}</div>
-      <div class="small dim">${c.name}, ${c.title}</div>
-      <div class="me-control"><b>${Math.floor(me.influence)}</b> Influence <span class="dim">${held ? `· ${held} sector${held > 1 ? 's' : ''}` : ''}</span></div>
-      <div class="small dim">Support ${me.support >= 0 ? '+' : ''}${me.support} · schemes ${sec?.schemes ?? 0}${me.booster ? ' · booster' : ''}${me.shieldUntil > now ? ' · shielded' : ''}${me.disguiseUntil > now ? ' · disguised' : ''}${me.jamUntil > now ? ' · <span class="red">jammed</span>' : ''}${me.exposed ? ' · <span class="red">exposed</span>' : ''}</div>`;
+      <div class="me-control"><b>${Math.floor(me.influence)}</b><span>Influence${held ? ` · ${held} sector${held > 1 ? 's' : ''}` : ''}</span></div>
+      ${status ? `<div class="small">${status}</div>` : ''}`;
+    const info = this.me.querySelector('.me-info') as HTMLElement;
+    if (info.innerHTML !== html) info.innerHTML = html;
     // Ability bar
     const slots = c.abilities.map((a, i) => {
       const d = ABILITIES[a];
@@ -673,7 +737,8 @@ export class Hud {
     });
     const ready = this.gc.deals().filter((d) => d.canCombo);
     if (ready.length) slots.push(`<div class="ab team"><span class="key">4</span><b>${COMBOS[ready[0].al.combo!].name}</b><i>TEAM-UP</i></div>`);
-    this.bar.innerHTML = slots.join('');
+    const barHtml = slots.join('');
+    if (this.bar.innerHTML !== barHtml) this.bar.innerHTML = barHtml;
   }
 
   private paintSectors() {

@@ -64,8 +64,13 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   }, npcId);
   const hold = async (p, key, ms) => { await p.keyboard.down(key); await p.waitForTimeout(ms); await p.keyboard.up(key); };
 
-  // Skip the wait on the host's clock (keeps the test short; the rules still run).
-  const hurry = (ms = 300) => host.evaluate((m) => { const h = window.elysium.room.host; h.pub.phaseEnds = Date.now() + m; }, ms);
+  // There's no clock: phases move on when every human is ready.
+  const callCouncil = async () => { for (const p of all) { await p.keyboard.press('Escape'); await p.keyboard.press('c'); } };
+  const readScript = async () => { for (const p of all) await p.evaluate(() => window.elysium.gc.advanceScript(true)); };
+  const finishResult = async () => {
+    for (const p of all) await p.evaluate(() => window.elysium.gc.advanceReaction(true));
+    for (const p of all) { await p.waitForSelector('.cine-skip', { timeout: 10000 }).catch(() => {}); await p.click('.cine-skip').catch(() => {}); }
+  };
 
   // ---- lobby ---------------------------------------------------------------
   console.log('lobby');
@@ -83,8 +88,8 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   await host.waitForFunction(() => document.querySelectorAll('.lp:not(.empty)').length === 3, null, { timeout: 10000 });
   await host.waitForTimeout(800);
   await shot(host, '01-lobby');
-  const aiSlots = await host.$$eval('.lp.empty', (e) => e.map((x) => x.textContent));
-  ok(aiSlots.length === 1 && aiSlots[0].includes('Juno'), 'lobby shows the empty seat as AI Juno: ' + JSON.stringify(aiSlots));
+  const foot = await host.textContent('.lobby-foot');
+  ok(/AI will play the other 1 seat/.test(foot), 'lobby says AI will take the empty seat: ' + foot.trim().slice(0, 60));
   ok(true, `room ${code}: 3 players in lobby`);
   await host.click('.start');
 
@@ -93,9 +98,14 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   ok(true, 'all clients entered the intro');
   await host.waitForTimeout(2500);
   await shot(host, '02-intro');
-  for (const p of all) await p.keyboard.press('e');
+  await host.waitForTimeout(4000);
+  let s = await S(host);
+  ok(s.phase === 'intro', 'the intro waits for the reader (nothing auto-advances)');
+  await host.keyboard.press('e'); await host.keyboard.press('e');   // finish typing, next line
+  await host.waitForTimeout(300);
+  for (const p of all) await p.click('.cine-skip');
   await waitPhase(host, 'explore', 15000);
-  ok(true, 'intro skipped once every human pressed E');
+  ok(true, 'intro moved on once every human finished or skipped it');
   for (const p of all) await p.waitForFunction(() => window.elysium.gc?.placed, null, { timeout: 10000 });
   const [idH, id1, id2] = await Promise.all(all.map(myId));
   const st0 = await S(g1);
@@ -111,7 +121,7 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   await host.waitForTimeout(400);
   await hold(host, 'e', 2600);
   await host.waitForTimeout(600);
-  let s = await S(g2);
+  s = await S(g2);
   ok(s.sectors.grid.owner === idH, 'Vera claimed the Defence Grid (seen by Nix)');
   await shot(host, '03-claim');
 
@@ -187,7 +197,11 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   ok(await host.evaluate(() => document.body.innerText.includes('nice grid you have')), 'host sees Nix\'s chat bubble');
 
   // ---- gather and council -------------------------------------------------------
-  await hurry();
+  await host.keyboard.press('c'); await g1.keyboard.press('c');
+  await host.waitForTimeout(1500);
+  s = await S(host);
+  ok(s.phase === 'explore' && s.ready.length === 2, 'two of three are ready: the council waits for the third');
+  await g2.keyboard.press('Escape'); await g2.keyboard.press('c');
   await waitPhase(host, 'gather', 10000);
   console.log('gather');
   for (const p of all) await p.evaluate(() => { const gc = window.elysium.gc; gc.x = 23 * 16 + 8; gc.y = 22 * 16 + 4; });
@@ -197,7 +211,11 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   await shot(host, '06-council-script');
   const strip = await g1.textContent('.speaker-strip');
   ok(/Bell|Tank|Bread/.test(strip), 'the council script plays with a speaker portrait: ' + strip.slice(0, 50));
-  await host.waitForFunction(() => { const s = window.elysium.room.state; return window.elysium.room.hostNow() > s.meeting.scriptEnds + 300; }, null, { timeout: 30000 });
+  await host.waitForTimeout(3000);
+  ok(await g1.$('.council:not(.hidden)') === null, 'the ballot stays closed until you have read the script');
+  for (let i = 0; i < 16 && !(await g1.$('.council:not(.hidden)')); i++) { await g1.click('.speaker-strip'); await g1.waitForTimeout(120); }
+  ok(!!(await g1.$('.council:not(.hidden)')), 'clicking through the script opens Mimi\'s ballot');
+  await host.click('.strip-skip'); await g2.click('.strip-skip');
   await g1.waitForSelector('.council:not(.hidden) .c-opt', { timeout: 5000 });
   await host.keyboard.press('2');
   await host.keyboard.press('p');                      // Vera proposes option 2
@@ -215,12 +233,15 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   ok(!JSON.stringify(s).includes('"vote":'), 'nobody\'s ballot is in the public state');
   await host.waitForTimeout(2000);
   await shot(host, '08-reaction');
-  await host.waitForTimeout(4500);
+  for (let i = 0; i < 8 && !(await host.$('.cine')); i++) { await host.keyboard.press('e'); await host.waitForTimeout(250); }
+  ok(!!(await host.$('.cine')), 'after the reactions, the outside cinematic starts');
+  await host.waitForTimeout(1500);
   await shot(host, '09-outside');
-  await host.waitForTimeout(6000);
+  for (let i = 0; i < 20 && !(await host.$('.vig')); i++) { await host.keyboard.press('e'); await host.waitForTimeout(250); }
+  await host.waitForTimeout(1500);
   await shot(host, '10-ten-years');
   ok(await host.evaluate(() => document.querySelectorAll('.vig').length) > 0, 'ten years later: what happened to people');
-  for (const p of all) await p.keyboard.press('e');
+  await finishResult();
 
   // ---- chapter two ---------------------------------------------------------------
   for (const p of all) await waitPhase(p, 'explore', 30000);
@@ -238,14 +259,18 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
 
   // Fast-forward through the remaining councils.
   for (let c = 0; c < 2; c++) {
-    await hurry();
-    await waitPhase(host, 'gather', 10000); await hurry();
-    await waitPhase(host, 'council', 15000);
-    await host.evaluate(() => { const m = window.elysium.room.host.pub.meeting; m.scriptEnds = Date.now(); });
+    await callCouncil();
+    await waitPhase(host, 'gather', 10000);
+    for (const p of all) await p.keyboard.press('c');           // take my seat
+    await waitPhase(host, 'council', 30000);
+    await host.waitForTimeout(500);
+    await readScript();
     await host.waitForTimeout(800);
     for (const p of all) { await p.click('.c-opt >> nth=0').catch(() => {}); await p.keyboard.press('Enter'); }
     await waitPhase(host, 'result', 30000);
-    if (c === 0) { for (const p of all) await p.keyboard.press('e'); await waitPhase(host, 'explore', 30000); }
+    await host.waitForTimeout(500);
+    if (c === 0) { await finishResult(); for (const p of all) await waitPhase(p, 'explore', 30000); }
+    else for (const p of all) await p.evaluate(() => window.elysium.gc.advanceReaction(true)); // last chapter: straight to the ending
   }
 
   // ---- ending -----------------------------------------------------------------
@@ -253,7 +278,10 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
   console.log('ending');
   await host.waitForTimeout(3000);
   await shot(host, '12-ending');
-  for (const p of all) await p.click('.end-skip').catch(() => {});
+  await host.keyboard.press('e'); await host.keyboard.press('e');
+  await host.waitForTimeout(1500);
+  ok(await host.$('.reveal') === null, 'the winner is not shown before the thousand-years cinematic');
+  for (const p of all) await p.click('.cine-skip').catch(() => {});
   for (const p of all) await p.waitForSelector('.reveal', { timeout: 70000 });
   s = await S(g2);
   ok(s.ending && s.ending.scores.length === 4, `ending "${s.ending?.title}" with 4 scores, winner ${s.players.find((p) => p.id === s.ending.winner)?.name}`);

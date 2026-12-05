@@ -4,7 +4,7 @@ import { CHAPTERS, type Axis, type BallotOption } from '../content/scenario';
 import {
   COUNCIL_SEATS, MAP_H, MAP_W, OBJ, SECTORS, SPAWNS, TILE, cell, consoleFor, dist, doorIdAt, roomAt, type SectorId,
 } from '../world/map';
-import { act, allied, alliesOf, ballotVisible, optCost, optionsFor, playerOf, type Host } from './rules';
+import { act, allied, alliesOf, ballotOpen, ballotVisible, optCost, optionsFor, playerOf, type Host } from './rules';
 import type { Action, PlayerState } from './types';
 
 /**
@@ -33,6 +33,7 @@ interface Mind {
   channelUntil: number;
   spoke: number;
   voteAt: number;
+  openAt: number;
   chapter: number;
   talks: number;
   renegeAt: number;
@@ -56,7 +57,7 @@ export class Bots {
 
   constructor(private h: Host, private rand: () => number = Math.random) {
     for (const p of h.pub.players) if (p.bot) {
-      this.minds.set(p.id, { id: p.id, path: [], goal: null, think: 0, channelUntil: 0, spoke: 0, voteAt: 0, chapter: -1, talks: 0, renegeAt: 0, pending: null });
+      this.minds.set(p.id, { id: p.id, path: [], goal: null, think: 0, channelUntil: 0, spoke: 0, voteAt: 0, openAt: 0, chapter: -1, talks: 0, renegeAt: 0, pending: null });
       const [x, y] = SPAWNS[p.seat % SPAWNS.length];
       h.pos[p.id] = { x, y, dir: 0, moving: false, at: Date.now() };
     }
@@ -110,7 +111,7 @@ export class Bots {
     if (now < m.channelUntil) { this.stand(p); return; }
     // Secretly break a deal before the council, sometimes.
     const deal = g.alliances.find((a) => a.used && !a.settled && (a.a === p.id || a.b === p.id));
-    if (deal && !m.renegeAt) m.renegeAt = this.rand() < (p.char === 'nix' ? 0.45 : h.secret[p.id].objective === 'betray' ? 0.9 : 0.08) ? g.phaseEnds - 6000 : -1;
+    if (deal && !m.renegeAt) m.renegeAt = this.rand() < (p.char === 'nix' ? 0.45 : h.secret[p.id].objective === 'betray' ? 0.9 : 0.08) ? now + 15_000 + this.rand() * 20_000 : -1;
     if (deal && m.renegeAt > 0 && now > m.renegeAt) { this.do(p, { a: 'renege', partner: deal.a === p.id ? deal.b : deal.a }, now); m.renegeAt = -1; }
 
     if (!m.goal || now > m.goal.until) { m.goal = this.choose(m, p, now); m.path = []; }
@@ -329,12 +330,13 @@ export class Bots {
     const [sx, sy] = COUNCIL_SEATS[p.seat % COUNCIL_SEATS.length];
     const ps = h.pos[p.id];
     ps.x = sx; ps.y = sy; ps.moving = false;
-    if (!meet || now < meet.scriptEnds) { m.spoke = 0; m.voteAt = 0; return; }
-    if (!m.voteAt) m.voteAt = meet.scriptEnds + 5000 + this.rand() * 9000;
+    if (!meet || !ballotOpen(h, p)) { m.spoke = 0; m.voteAt = 0; m.openAt = 0; return; }
+    if (!m.openAt) m.openAt = now;
+    if (!m.voteAt) m.voteAt = m.openAt + 5000 + this.rand() * 9000;
     const ballot = CHAPTERS[g.chapter].ballot.filter((o) => ballotVisible(o, p.char, s.intel));
     const best = this.prefer(p, ballot);
     const said = meet.statements.filter((x) => x.by === p.id);
-    const step = meet.scriptEnds + 1500 + m.spoke * 2500 + p.seat * 700;
+    const step = m.openAt + 1500 + m.spoke * 2500 + p.seat * 700;
     if (now > step && m.spoke < 3 && said.length < 3) {
       m.spoke++;
       if (!said.some((x) => x.kind === 'propose') && best && (s.objective === 'convince' || this.rand() < 0.7)) { this.do(p, { a: 'state', kind: 'propose', opt: best.id }, now); return; }

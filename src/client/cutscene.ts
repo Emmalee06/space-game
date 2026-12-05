@@ -15,9 +15,10 @@ import type { GameState } from '../sim/types';
 import { el, typewrite } from '../ui/dom';
 
 /**
- * Cinematics. Each is a canvas View plus a caption layer. They're short and
- * skippable: pressing E marks you ready, and the host moves on when everyone
- * is (or when the timer runs out).
+ * Cinematics. Each is a canvas View plus a caption layer. Nothing advances on
+ * its own: the reader clicks the text box (or presses E / Space / Enter) for
+ * the next line, and a Skip button jumps to the end. When you're done you're
+ * marked ready, and the host moves on once everyone is.
  */
 
 const nebulaCache = new Map<string, HTMLCanvasElement>();
@@ -32,15 +33,48 @@ export class Captions {
   private text = el('div', 'cine-text');
   private title = el('div', 'cine-title');
   private foot = el('div', 'cine-foot');
-  constructor(parent: HTMLElement) { this.root.append(this.title, this.text, this.foot); parent.append(this.root); }
-  async say(t: string, ms = 26) { this.text.classList.remove('out'); await typewrite(this.text, t, ms, 0.8).done; }
+  private more = el('div', 'cine-more hidden', '▼');
+  private poke: (() => void) | null = null;
+  /** Set by Skip: every remaining wait resolves at once. */
+  skipped = false;
+  private onKey = (e: KeyboardEvent) => {
+    if (!this.root.isConnected) { window.removeEventListener('keydown', this.onKey); return; }
+    if (e.repeat || e.target instanceof HTMLInputElement) return;
+    if (['e', ' ', 'enter'].includes(e.key.toLowerCase())) { e.preventDefault(); this.poke?.(); }
+  };
+  constructor(parent: HTMLElement) {
+    this.root.append(this.title, this.text, this.more, this.foot);
+    this.root.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('button')) this.poke?.(); });
+    window.addEventListener('keydown', this.onKey);
+    parent.append(this.root);
+  }
+  /** Type a line. A click finishes it early. */
+  async say(t: string, ms = 26) {
+    if (this.skipped) return;
+    this.text.classList.remove('out', 'empty');
+    this.more.classList.add('hidden');
+    const tw = typewrite(this.text, t, ms, 0.8);
+    this.poke = () => tw.skip();
+    await tw.done;
+    this.poke = null;
+  }
+  /** Wait for a click (or a key) before going on. */
+  next() {
+    if (this.skipped) return Promise.resolve();
+    this.more.classList.remove('hidden');
+    this.root.classList.add('waiting');
+    return new Promise<void>((res) => {
+      this.poke = () => { this.poke = null; this.more.classList.add('hidden'); this.root.classList.remove('waiting'); audio.sfx('blip'); res(); };
+    });
+  }
+  /** A line, then wait for the reader. */
+  async line(t: string, ms = 26) { await this.say(t, ms); await this.next(); }
+  skip() { this.skipped = true; this.poke?.(); }
   clear() { this.text.classList.add('out'); }
   heading(t: string, sub = '') { this.title.innerHTML = t ? `<div>${esc(t)}</div>${sub ? `<small>${esc(sub)}</small>` : ''}` : ''; }
   footer(html: string) { this.foot.innerHTML = html; }
-  destroy() { this.root.remove(); }
+  destroy() { this.poke = null; window.removeEventListener('keydown', this.onKey); this.root.remove(); }
 }
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------
 // Intro
@@ -78,15 +112,13 @@ export async function playIntro(view: IntroView, cap: Captions, alive: () => boo
   for (const [shot, ln] of beats) {
     if (!alive()) return;
     view.shot = shot;
-    await cap.say(ln);
-    await sleep(1900);
-    cap.clear();
-    await sleep(350);
+    await cap.line(ln);
   }
   if (!alive()) return;
+  cap.clear();
   cap.heading('ELYSIUM', 'How can we keep space peaceful when countries depend on it for military and national security?');
   audio.sfx('reveal');
-  await sleep(2600);
+  await cap.next();
 }
 
 // ---------------------------------------------------------------------------
@@ -214,8 +246,7 @@ export async function playResult(s: GameState, view: ResultView, cap: Captions, 
   const lines = [...(res?.outcome ?? []), ...(res?.news ?? []).slice(0, 2)];
   for (const l of lines.slice(0, 3)) {
     if (!alive()) return;
-    await cap.say(l, 18);
-    await sleep(1400);
+    await cap.line(l, 18);
   }
   if (!alive() || !s.vignettes.length || s.chapter >= CHAPTERS.length - 1) return;
   cap.clear();
@@ -231,6 +262,7 @@ export async function playResult(s: GameState, view: ResultView, cap: Captions, 
     d.innerHTML = `<b>${esc(NPC[v.npc as NpcId]?.name ?? v.npc)}</b><span>${esc(v.line)}</span>`;
     return d;
   }));
+  await cap.next();
 }
 
 // ---------------------------------------------------------------------------
@@ -376,55 +408,54 @@ function drawObject(g: Ctx, w: number, h: number, t: number, obj: string, s: Gam
   }
 }
 
-/** Runs the ending's four parts. Resolves when it reaches the reveal. */
+/** Runs the ending: the last moments, one thousand years later, the object,
+ *  and only then the winner. Resolves when it reaches the final rankings. */
 export async function playEnding(s: GameState, view: EndingView, cap: Captions, alive: () => boolean) {
   const e = s.ending!;
   const name = (id: string) => s.players.find((p) => p.id === id)?.name ?? '';
   audio.setMood('future');
-  // Part 1: personal moments.
+  // 1. Personal moments.
   cap.heading('Leaving the Elysium', String(YEARS[YEARS.length - 1]));
   for (let i = 0; i < s.players.length; i++) {
     if (!alive()) return;
     view.part = 'moments'; view.who = i;
     const m = e.moments.find((x) => x.id === s.players[i].id);
-    await cap.say(m?.line ?? '', 20);
-    await sleep(1500);
+    await cap.line(m?.line ?? '', 20);
   }
-  // Part 2: the winner.
-  if (!alive()) return;
-  view.part = 'winner';
-  const top = e.scores[0];
-  cap.clear();
-  cap.heading(`${name(e.winner)} wins`, top ? `${top.total} points${top.objectiveMet ? ' · private objective complete' : ''}` : '');
-  audio.sfx('reveal');
-  await sleep(4200);
-  // Part 3: one thousand years later.
+  // 2. One thousand years later: what the decisions made.
   if (!alive()) return;
   view.part = 'future';
+  cap.clear();
   audio.setMood(e.id === 'rebuild' ? 'crisis' : e.id === 'military' ? 'tension' : 'space');
   audio.sfx('riser');
   cap.heading('One thousand years later', e.title);
-  await sleep(1800);
   for (const [who, text] of e.scene) {
     if (!alive()) return;
-    await cap.say(who ? `${who}: ${text}` : text, 26);
-    await sleep(1500);
+    await cap.line(who ? `${who}: ${text}` : text, 26);
   }
-  // Part 4: the object.
+  // 3. The object from the start of the game.
   if (!alive()) return;
   view.part = 'object';
   cap.heading('');
   audio.sfx('chord');
-  await sleep(900);
   const [who, text] = e.objectLine;
-  await cap.say(who ? `${who}: ${text}` : text, 26);
-  await sleep(2600);
+  await cap.line(who ? `${who}: ${text}` : text, 26);
+  // 4. And now: the winner.
+  if (!alive()) return;
+  view.part = 'winner';
+  const top = e.scores[0];
+  cap.clear();
+  audio.setMood('future');
+  cap.heading(`${name(e.winner)} wins`, top ? `${top.total} points${top.objectiveMet ? ' · secret objective complete' : ''}` : '');
+  audio.sfx('reveal');
+  await cap.next();
   if (!alive()) return;
   cap.clear();
   view.part = 'title';
 }
 
-/** Everything that was secret, the legacies, the title and the buttons. */
+/** The final screen: rankings first, then the secrets and the legacies on
+ *  their own tabs, and the buttons to play again. */
 export function revealPanel(s: GameState, me: string, host: boolean, on: { replay: () => void; lobby: () => void }): HTMLElement {
   const e = s.ending!;
   const P = (id: string | null) => s.players.find((p) => p.id === id);
@@ -432,29 +463,33 @@ export function revealPanel(s: GameState, me: string, host: boolean, on: { repla
   const box = el('div', 'reveal panel');
   const verbs: Record<string, string> = { leak: 'leaked secrets', jam: 'jammed comms', mail: 'redirected deliveries', rumor: 'spread a rumour', loophole: 'slipped in a loophole', interfere: 'changed lab numbers', steal: 'copied research', sabotage: 'sabotaged a console', frame: 'edited the camera log', forge: 'used a forged pass', renege: 'kept a whole team-up pot' };
   const world = e.world;
-  box.innerHTML = `
-    <div class="rv-title">ELYSIUM</div>
-    <div class="rv-q">How can we keep space peaceful when countries depend on it for military and national security?</div>
-    <div class="rv-end">The future you made: <b style="color:${AXIS_COLOR[dominant(world)] ?? '#fff'}">${esc(e.title)}</b></div>
-    <div class="rv-cols">
-      <div class="rv-col">
-        <div class="j-h">Scores</div>
-        ${e.scores.map((sc) => { const p = P(sc.id)!; const c = CHARACTERS[p.char]; return `<div class="rv-score ${sc.id === me ? 'me' : ''}" style="--c:${c.color}"><span class="sb-rank">${sc.rank}</span><span class="rv-pic" data-id="${p.id}"></span><span class="rv-name">${esc(p.name)}${p.bot ? ' <i>AI</i>' : ''}<small>${c.name}</small></span><b>${sc.total}</b><span class="rv-obj ${sc.objectiveMet ? 'met' : ''}">${sc.objectiveMet ? '✓' : '✗'} ${esc(sc.objective)}</span></div>`; }).join('')}
-        <div class="j-h">Legacies</div>
-        ${e.legacies.map((l) => `<div class="small"><b style="color:${CHARACTERS[P(l.id)!.char].colorHi}">${nm(l.id)}</b> ${esc(l.line)}</div>`).join('')}
-      </div>
-      <div class="rv-col">
+  const win = P(e.winner);
+  const pages = [
+    `<div class="rv-list">${e.scores.map((sc) => { const p = P(sc.id)!; const c = CHARACTERS[p.char]; return `<div class="rv-score ${sc.id === me ? 'me' : ''} ${sc.rank === 1 ? 'first' : ''}" style="--c:${c.color}"><span class="sb-rank">${sc.rank}</span><span class="rv-pic" data-id="${p.id}"></span><span class="rv-name">${esc(p.name)}${p.bot ? ' <i>AI</i>' : ''}${sc.id === me ? ' <i>YOU</i>' : ''}<small>${c.name}, ${c.title}</small></span><b>${sc.total}</b><span class="rv-obj ${sc.objectiveMet ? 'met' : ''}">${sc.objectiveMet ? '✓ Objective complete:' : '✗ Objective missed:'} ${esc(sc.objective)}</span></div>`; }).join('')}</div>
+      <div class="rv-world">The future you made: <b style="color:${AXIS_COLOR[dominant(world)] ?? '#fff'}">${esc(e.title)}</b><span class="dim"> · Military ${world.military} · Shared ${world.shared} · Corporate ${world.corporate} · Divided ${world.divided}</span></div>`,
+    `<div class="rv-cols"><div>
         <div class="j-h">Every scheme</div>
-        ${e.schemes.length ? e.schemes.map((x) => `<div class="small">${nm(x.actor)} ${verbs[x.kind] ?? x.kind}${x.target ? ` against ${nm(x.target)}` : ''} ${x.caught ? '<span class="red">· caught</span>' : '<span class="dim">· never caught</span>'}</div>`).join('') : '<div class="small dim">Nobody schemed. Really.</div>'}
+        ${e.schemes.length ? e.schemes.map((x) => `<div>${nm(x.actor)} ${verbs[x.kind] ?? x.kind}${x.target ? ` against ${nm(x.target)}` : ''} ${x.caught ? '<span class="red">· caught</span>' : '<span class="dim">· never caught</span>'}</div>`).join('') : '<div class="dim">Nobody schemed. Really.</div>'}
+      </div><div>
         <div class="j-h">Betrayals</div>
-        ${e.betrayals.length ? e.betrayals.map((b) => `<div class="small">${nm(b.by)} ${esc(b.what)} (${nm(b.against)})</div>`).join('') : '<div class="small dim">None.</div>'}
+        ${e.betrayals.length ? e.betrayals.map((b) => `<div>${nm(b.by)} ${esc(b.what)} (${nm(b.against)})</div>`).join('') : '<div class="dim">None.</div>'}
         <div class="j-h">Alliances</div>
-        ${e.teams.length ? e.teams.map((t) => `<div class="small">${nm(t.a)} + ${nm(t.b)}${t.combo ? ` · ${esc(t.combo)}` : ''}</div>`).join('') : '<div class="small dim">Nobody trusted anybody.</div>'}
-        <div class="j-h">The world, twenty years on</div>
-        <div class="small">Military ${world.military} · Shared ${world.shared} · Corporate ${world.corporate} · Divided ${world.divided}</div>
-      </div>
-    </div>
-    <div class="rv-buttons">${host ? '<button class="btn big replay">Replay</button><button class="btn ghost lobby">Return to lobby</button>' : '<span class="small dim">The host can replay or return everyone to the lobby.</span><button class="btn ghost leave">Leave</button>'}</div>`;
+        ${e.teams.length ? e.teams.map((t) => `<div>${nm(t.a)} + ${nm(t.b)}${t.combo ? ` · ${esc(t.combo)}` : ''}</div>`).join('') : '<div class="dim">Nobody trusted anybody.</div>'}
+      </div></div>`,
+    `${e.legacies.map((l) => `<div class="rv-legacy"><b style="color:${CHARACTERS[P(l.id)!.char].colorHi}">${nm(l.id)}</b> ${esc(l.line)}</div>`).join('')}`,
+  ];
+  const tabs = ['Rankings', 'Secrets', 'Legacies'];
+  box.innerHTML = `
+    <div class="rv-title">${win ? `${esc(win.name)} wins` : 'ELYSIUM'}</div>
+    <div class="rv-q">How can we keep space peaceful when countries depend on it for military and national security?</div>
+    <div class="tabs">${tabs.map((t, i) => `<button class="tab ${i ? '' : 'on'}" data-t="${i}">${t}</button>`).join('')}</div>
+    ${pages.map((pg, i) => `<div class="rv-page ${i ? 'hidden' : ''}" data-p="${i}">${pg}</div>`).join('')}
+    <div class="rv-buttons">${host ? '<button class="btn big replay">Play again</button><button class="btn ghost lobby">Back to lobby</button>' : '<span class="small dim">The host can start a new game.</span><button class="btn ghost leave">Leave</button>'}</div>`;
+  box.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => (b.onclick = () => {
+    box.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('on', x === b));
+    box.querySelectorAll<HTMLElement>('[data-p]').forEach((x) => x.classList.toggle('hidden', x.dataset.p !== b.dataset.t));
+    audio.sfx('blip');
+  }));
   box.querySelectorAll<HTMLElement>('.rv-pic').forEach((slot) => {
     const p = P(slot.dataset.id!)!;
     const img = portrait(p.char, p.id === e.winner ? 'happy' : 'neutral', 32);

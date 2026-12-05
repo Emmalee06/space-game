@@ -91,9 +91,8 @@ export interface Statement { by: string; kind: StatementKind; opt?: string; targ
 export interface Meeting {
   chapter: number;
   script: ScriptLine[];
-  /** Host time each script line starts; the ballot opens at scriptEnds. */
-  lineAt: number[];
-  scriptEnds: number;
+  /** Players who have read the script (each reads at their own pace); their ballot is open. */
+  heard: string[];
   statements: Statement[];
 }
 
@@ -144,6 +143,10 @@ export interface GameState {
   epoch: number;
   phase: Phase;
   phaseStart: number;
+  /**
+   * Only paces a table with no humans left (all AI). People are never on a
+   * clock: phases move on when every human is ready, seated or has voted.
+   */
   phaseEnds: number;
   chapter: number;
   year: number;
@@ -166,6 +169,7 @@ export interface GameState {
   meeting: Meeting | null;
   council: CouncilResult[];
   vignettes: Vignette[];
+  /** Humans who are ready to move on (in explore: ready to call the council). */
   ready: string[];
   ending: EndingData | null;
 }
@@ -175,7 +179,12 @@ export interface GameState {
 // ---------------------------------------------------------------------------
 
 export type Action =
+  /** Done with a cutscene (intro, result). */
   | { a: 'ready' }
+  /** Explore: ready to call the council (on), or take it back (off). */
+  | { a: 'call'; on: boolean }
+  /** Council: finished reading the script; your ballot opens. */
+  | { a: 'heard' }
   | { a: 'claim'; sector: SectorId }
   | { a: 'ability'; ability: AbilityId; sector?: SectorId }
   | { a: 'repair'; sector?: SectorId; pump?: boolean }

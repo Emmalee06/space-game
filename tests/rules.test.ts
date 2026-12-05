@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHAR_IDS, CHARACTERS, type CharId } from '../src/content/characters';
 import { NPC, NPCS, npcPos, type NpcId } from '../src/content/npcs';
-import { CHAPTERS, OBJECTIVES, TIMING } from '../src/content/scenario';
+import { CHAPTERS, OBJECTIVES } from '../src/content/scenario';
 import { Bots, findPath } from '../src/sim/bots';
 import { act, ballotVisible, createGame, optionsFor, privateView, tick, type Host } from '../src/sim/rules';
 import { OBJ, SPAWNS, consoleFor } from '../src/world/map';
@@ -24,6 +24,18 @@ function toExplore(h: Host) {
   tick(h, T0);
   expect(h.pub.phase).toBe('explore');
   return T0;
+}
+/** Everyone calls the council, sits down, and reads the script. */
+function toBallot(h: Host, now: number) {
+  for (const p of h.pub.players) act(h, p.id, { a: 'call', on: true }, now);
+  tick(h, now);
+  expect(h.pub.phase).toBe('gather');
+  for (const p of h.pub.players) p.seated = true;
+  now += 2000; tick(h, now);
+  expect(h.pub.phase).toBe('council');
+  for (const p of h.pub.players) act(h, p.id, { a: 'heard' }, now);
+  expect(h.pub.meeting!.heard).toHaveLength(h.pub.players.length);
+  return now + 1;
 }
 
 describe('characters', () => {
@@ -53,11 +65,31 @@ describe('setup and privacy', () => {
     const pub = JSON.stringify(h.pub);
     for (const p of h.pub.players) expect(pub).not.toContain(privateView(h, p.id).objective.slice(0, 30));
   });
-  it('fits in about five minutes plus the ending', () => {
-    const t = TIMING;
-    const play = t.intro + t.explore.reduce((a, b) => a + b, 0) + 3 * (t.gather + t.council) + 2 * t.result + t.finalResult;
-    expect(play).toBeGreaterThan(260);
-    expect(play).toBeLessThan(330);
+  it('has no clock: nothing moves on until the players are ready', () => {
+    const h = game();
+    let now = toExplore(h);
+    tick(h, now + 30 * 60_000);
+    expect(h.pub.phase).toBe('explore');
+    act(h, 'p0', { a: 'call', on: true }, now);
+    act(h, 'p0', { a: 'call', on: true }, now); // pressing twice by accident doesn't undo it
+    expect(h.pub.ready).toEqual(['p0']);
+    act(h, 'p0', { a: 'call', on: false }, now); // taking it back
+    act(h, 'p0', { a: 'ready' }, now); // a late "done with the cutscene" doesn't count
+    for (const p of h.pub.players.slice(1)) act(h, p.id, { a: 'call', on: true }, now);
+    tick(h, now);
+    expect(h.pub.phase).toBe('explore');
+    act(h, 'p0', { a: 'call', on: true }, now);
+    tick(h, now);
+    expect(h.pub.phase).toBe('gather');
+    for (const p of h.pub.players) p.seated = true;
+    now += 2000; tick(h, now);
+    expect(h.pub.phase).toBe('council');
+    // Nobody can vote before reading the script, and there's no rush.
+    expect(act(h, 'p0', { a: 'vote', opt: 'guard', accuse: null }, now)).toBe(false);
+    tick(h, now + 30 * 60_000);
+    expect(h.pub.phase).toBe('council');
+    act(h, 'p0', { a: 'heard' }, now);
+    expect(act(h, 'p0', { a: 'vote', opt: 'guard', accuse: null }, now)).toBe(true);
   });
 });
 
@@ -101,11 +133,7 @@ describe('schemes, evidence and accusation', () => {
     act(h, 'p2', { a: 'talk', npc: 'sock', opt: 'ask', req: 2 }, now);
     expect(h.secret.p2.evidence.some((e) => e.actor === 'p3')).toBe(true);
     // Council: Juno accuses Nix with evidence.
-    now = h.pub.phaseEnds; tick(h, now); // gather
-    expect(h.pub.phase).toBe('gather');
-    now = h.pub.phaseEnds; tick(h, now); // council
-    expect(h.pub.phase).toBe('council');
-    now = h.pub.meeting!.scriptEnds + 1;
+    now = toBallot(h, now);
     expect(act(h, 'p2', { a: 'state', kind: 'accuse', target: 'p3' }, now)).toBe(true);
     for (const p of h.pub.players) act(h, p.id, { a: 'vote', opt: 'station', accuse: null }, now);
     tick(h, now + 5000);
@@ -117,8 +145,7 @@ describe('schemes, evidence and accusation', () => {
   it('accusing an innocent player backfires', () => {
     const h = game();
     let now = toExplore(h);
-    now = h.pub.phaseEnds; tick(h, now); now = h.pub.phaseEnds; tick(h, now);
-    now = h.pub.meeting!.scriptEnds + 1;
+    now = toBallot(h, now);
     act(h, 'p0', { a: 'state', kind: 'accuse', target: 'p2' }, now);
     const before = h.pub.players[0].influence + 10;
     h.pub.players[0].influence = before;
@@ -156,8 +183,7 @@ describe('council and the world', () => {
   it('a decision moves the world, locks doors, and changes the next chapter', () => {
     const h = game();
     let now = toExplore(h);
-    now = h.pub.phaseEnds; tick(h, now); now = h.pub.phaseEnds; tick(h, now);
-    now = h.pub.meeting!.scriptEnds + 1;
+    now = toBallot(h, now);
     for (const p of h.pub.players) act(h, p.id, { a: 'vote', opt: 'guard', accuse: null }, now);
     tick(h, now + 5000);
     expect(h.pub.world.military).toBe(2);

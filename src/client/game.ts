@@ -81,6 +81,15 @@ export class GameClient implements View {
   private seatTaken = -1;
   private sitSent = false;
   private spawnedFor = '';
+  private gatherFor = '';
+  /** Your own progress through the council script (everyone reads at their own pace). */
+  private reader = { key: '', idx: 0, at: [] as number[], sent: false };
+  /** Your progress through the chamber's reactions after a vote. */
+  private react = { key: '', idx: 0 };
+  /** Called once you've read the reactions (the app then plays the cinematic). */
+  onReacted: (() => void) | null = null;
+  /** A cinematic is showing over the game: keys go to it. */
+  cine = false;
   /** Seated (council) — the client glides to its chair. */
   private sitting = false;
   // NPC animation state
@@ -152,11 +161,44 @@ export class GameClient implements View {
       return;
     }
     if (e.repeat) return;
+    if (this.cine) return; // a cinematic is on top
     if (this.hud.handleKey(k)) return; // panels get first pick
+    if (k === 'c' && !this.frozen) { this.hud.onCall(); return; }
     if (this.frozen || this.state?.phase !== 'explore') return;
     if (k === 'e' || k === ' ') this.interact();
     else if (k === '1' || k === '2' || k === '3') this.useAbility(Number(k) - 1);
     else if (k === '4') this.hud.teamMenu();
+  }
+
+  /** A new gathering: you're standing, wherever you were. */
+  private freshGather() {
+    const s = this.state!;
+    const key = `${s.epoch}:${s.chapter}`;
+    if (this.gatherFor === key) return;
+    this.gatherFor = key;
+    if (!this.mePlayer?.seated) { this.sitSent = false; this.sitting = false; this.seatTaken = -1; }
+  }
+
+  /** Gather: skip the walk and be shown to your seat. */
+  goToSeat() {
+    const s = this.state, me = this.mePlayer;
+    if (s?.phase !== 'gather' || !me) return;
+    this.freshGather();
+    if (this.sitSent) return;
+    const [x, y] = COUNCIL_SEATS[me.seat % COUNCIL_SEATS.length];
+    this.x = x + 0.5; this.y = y + 0.5;
+    this.sitSent = true; this.sitting = true;
+    this.sendPos(true);
+    this.room.send({ a: 'sit' });
+    audio.sfx('select');
+  }
+
+  /** Ready to call the council (explore). The council meets once everyone is. */
+  toggleReady() {
+    if (this.state?.phase !== 'explore') return;
+    const me = this.mePlayer;
+    this.room.send({ a: 'call', on: !(me && this.state.ready.includes(me.id)) });
+    audio.sfx('select');
   }
 
   // ---- update --------------------------------------------------------------
@@ -175,6 +217,7 @@ export class GameClient implements View {
 
     // Gathering: walk in, and you're shown to your seat.
     if (s.phase === 'gather') {
+      this.freshGather();
       if (!this.sitSent && inCouncil(this.x, this.y)) { this.sitSent = true; this.room.send({ a: 'sit' }); audio.sfx('select'); }
       if (this.sitSent) this.sitting = true;
     }
@@ -414,21 +457,72 @@ export class GameClient implements View {
 
   // ---- council scene helpers ---------------------------------------------------
 
-  /** Who is speaking right now in the chamber, and what they're saying. */
-  speaker(): { who: string; text: string; npc: boolean; act?: string } | null {
+  /** Where you are in the council script. */
+  script(): { idx: number; len: number; done: boolean } | null {
     const s = this.state, m = s?.meeting;
     if (!s || !m || s.phase !== 'council') return null;
-    const now = this.hostNow();
-    if (now < m.scriptEnds) {
-      let i = -1;
-      for (let k = 0; k < m.lineAt.length; k++) if (m.lineAt[k] <= now) i = k;
-      if (i < 0) return null;
-      const l = m.script[i];
+    const key = `${s.epoch}:${m.chapter}`;
+    if (this.reader.key !== key) this.reader = { key, idx: 0, at: [this.hostNow()], sent: false };
+    const done = m.heard.includes(this.room.id) || this.reader.idx >= m.script.length;
+    return { idx: Math.min(this.reader.idx, m.script.length - 1), len: m.script.length, done };
+  }
+  /** Next line (click / E). Past the last line your ballot opens. */
+  advanceScript(all = false) {
+    const r = this.script(), m = this.state?.meeting;
+    if (!r || !m || r.done) return;
+    this.reader.idx = all ? m.script.length : this.reader.idx + 1;
+    this.reader.at[this.reader.idx] = this.hostNow();
+    if (this.reader.idx >= m.script.length && !this.reader.sent) { this.reader.sent = true; this.room.send({ a: 'heard' }); }
+  }
+  /** When script line i appeared for you (Infinity if not yet; 0 if long ago). */
+  private lineAt(i: number) {
+    const r = this.script();
+    if (!r) return 0;
+    if (r.done) return this.reader.at[i] ?? 0;
+    return i <= this.reader.idx ? this.reader.at[i] ?? 0 : Infinity;
+  }
+  /** Your ballot is open once you've read the script. */
+  ballotOpen() { return !!this.script()?.done; }
+
+  /** Who is speaking right now in the chamber, and what they're saying. */
+  speaker(): { who: string; text: string; npc: boolean; act?: string; at?: number } | null {
+    const s = this.state, m = s?.meeting;
+    const r = this.script();
+    if (!s || !m || !r) return null;
+    if (!r.done) {
+      const l = m.script[r.idx];
       return { who: l.who, text: l.text, npc: true, act: l.act };
     }
-    const st = [...m.statements].reverse().find((x) => now - x.at < 3500);
+    const st = m.statements[m.statements.length - 1];
     if (!st) return null;
-    return { who: st.by, text: this.statementText(st.by, st.kind, st.opt, st.target, st.evidence), npc: false };
+    return { who: st.by, text: this.statementText(st.by, st.kind, st.opt, st.target, st.evidence), npc: false, at: st.at };
+  }
+
+  /** What the chamber says after a vote, one line per click. */
+  reactions(): { who: string; text: string }[] {
+    const s = this.state;
+    if (!s || s.phase !== 'result') return [];
+    const res = s.council[s.council.length - 1];
+    if (!res) return [];
+    const out = [{ who: res.react[0], text: res.react[1] }];
+    if (res.accused) {
+      const p = s.players.find((x) => x.id === res.accused!.id);
+      out.push({ who: 'bread', text: res.accused.guilty ? `The evidence against ${p?.name} holds. Noted, and not forgotten.` : `Nothing sticks to ${p?.name}. The accusers should apologise.` });
+    }
+    return out;
+  }
+  reaction(): { who: string; text: string } | null {
+    const s = this.state;
+    if (!s || s.phase !== 'result') return null;
+    const key = `${s.epoch}:${s.chapter}`;
+    if (this.react.key !== key) this.react = { key, idx: 0 };
+    return this.reactions()[this.react.idx] ?? null;
+  }
+  advanceReaction(all = false) {
+    const list = this.reactions();
+    if (!this.reaction() || this.react.idx >= list.length) return;
+    this.react.idx = all ? list.length : this.react.idx + 1;
+    if (this.react.idx >= list.length) this.onReacted?.();
   }
 
   statementText(by: string, kind: string, opt?: string, target?: string, evidence?: boolean) {
@@ -463,7 +557,7 @@ export class GameClient implements View {
     if (id === 'tank' && s.phase === 'council' && m) {
       // Tank arrives late, on cue.
       const k0 = m.script.findIndex((l) => l.who === 'tank' && l.act === 'enter');
-      const arrive = k0 >= 0 ? m.lineAt[k0] : m.lineAt[0];
+      const arrive = this.lineAt(k0 >= 0 ? k0 : 0);
       const k = Math.min(1, Math.max(0, (now - arrive + 2200) / 2200));
       if (k <= 0) return [TANK_FROM[0], TANK_FROM[1], -1, false];
       const midX = cx + 40;
@@ -485,7 +579,7 @@ export class GameClient implements View {
     const mapW = MAP_W * TILE, mapH = MAP_H * TILE;
     // Camera: follow, clamp, and centre if the map is smaller than the view.
     // With the ballot open (a panel on the right) the stage slides left.
-    const ballot = s.phase === 'council' && !!s.meeting && now >= s.meeting.scriptEnds;
+    const ballot = s.phase === 'council' && this.ballotOpen();
     const fx0 = chamber ? T(32) + (ballot ? Math.min(120, Math.max(0, (w - 360) / 2)) : 0) : this.x, fy0 = chamber ? T(21) + 6 : this.y - 12;
     const tx = w >= mapW ? (mapW - w) / 2 : Math.max(0, Math.min(mapW - w, fx0 - w / 2));
     const ty = h >= mapH ? (mapH - h) / 2 : Math.max(0, Math.min(mapH - h, fy0 - h / 2));
@@ -547,7 +641,7 @@ export class GameClient implements View {
         const k = (t - this.tankTurnAt) / 0.9;
         if (k >= 0 && k < 1) turn = k;
       }
-      const grow = s.phase === 'explore' ? Math.min(1, (now - s.phaseStart) / Math.max(1, s.phaseEnds - s.phaseStart)) : 1;
+      const grow = s.phase === 'explore' ? Math.min(1, (now - s.phaseStart) / 90_000) : 1;
       const talking = this.speaker();
       const hl = !!talking && talking.npc && talking.who === n.id;
       list.push({ y: ny, draw: (gg) => {
@@ -641,7 +735,7 @@ export class GameClient implements View {
     let tint: string | null = null;
     if (s.phase === 'council' && m) {
       const holoAt = m.script.findIndex((l) => l.act === 'holo');
-      const at = holoAt >= 0 ? m.lineAt[holoAt] : m.scriptEnds;
+      const at = holoAt >= 0 ? this.lineAt(holoAt) : this.ballotOpen() ? 0 : Infinity;
       k = now >= at ? Math.min(1, 0.3 + (now - at) / 900) : 0.3;
     } else if (s.phase === 'result') {
       k = 1;
@@ -656,9 +750,9 @@ export class GameClient implements View {
     // Bread's papers after his line.
     if (s.phase === 'council' && m) {
       const pi = m.script.findIndex((l) => l.act === 'paper' || l.act === 'letters');
-      if (pi >= 0 && now >= m.lineAt[pi]) {
+      if (pi >= 0 && now >= this.lineAt(pi)) {
         for (let i = 0; i < 3; i++) rect(g, HOLO[0] - 26 + i * 5, HOLO[1] + 2 - i, 8, 5, i % 2 ? '#e8e0d0' : '#f8f0e0');
-        if (m.script.some((l, j) => l.act === 'letters' && now >= m.lineAt[j])) for (let i = 0; i < 4; i++) rect(g, HOLO[0] + 16 + i * 3, HOLO[1] + 1 - i, 7, 5, ['#f0d8a8', '#e8c8f0', '#c8e8f0', '#f8f0e0'][i]);
+        if (m.script.some((l, j) => l.act === 'letters' && now >= this.lineAt(j))) for (let i = 0; i < 4; i++) rect(g, HOLO[0] + 16 + i * 3, HOLO[1] + 1 - i, 7, 5, ['#f0d8a8', '#e8c8f0', '#c8e8f0', '#f8f0e0'][i]);
       }
     }
   }

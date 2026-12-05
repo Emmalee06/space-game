@@ -16,7 +16,7 @@ import type { SectorId } from '../world/map';
 export const SHIP_NAME = 'the Elysium';
 export const YEARS = [2186, 2196, 2206] as const;
 
-/** Phase lengths in seconds. A full game is about five minutes. */
+/** Phase lengths in seconds. Only used to pace a table with no human players: people move the game on themselves. */
 export const TIMING = {
   intro: 18,
   explore: [45, 38, 34] as const,
@@ -108,7 +108,7 @@ export const CHAPTERS: ChapterDef[] = [
     scenario: 'resource',
     holo: 'luma_zone',
     question: 'There is ice on Luma. Who gets to touch it?',
-    objective: 'Find out what is on Luma and who wants it. Council when the bell rings.',
+    objective: 'Find out what is on Luma and who wants it. Call the council when you are ready.',
     ballot: [
       { id: 'guard', label: 'Make Luma a security zone', hint: "Tank's people guard it. Nobody lands without clearance.", tension: 6, axis: { military: 2 }, sectorBonus: ['grid', 12], flags: ['luma_guarded'],
         outcome: ['Two patrol boats went to Luma the same week.', 'Tank was asked to move his vehicle. He was given a bigger one.'], react: ['tank', 'Oh. Right. I\'ll need a bigger tank.'] },

@@ -358,12 +358,8 @@ function enterPhase(h: Host, phase: GameState['phase'], now: number) {
       break;
     case 'council': {
       const script = councilScript(g.chapter, g.flags, g.world);
-      const lineAt: number[] = [];
-      let t = now + 600;
-      for (const l of script) { lineAt.push(t); t += 900 + l.text.length * 38; }
-      const scriptEnds = Math.min(now + TIMING.script * 1000 + 3000, t);
-      g.meeting = { chapter: g.chapter, script, lineAt, scriptEnds, statements: [] };
-      g.phaseEnds = scriptEnds + (TIMING.council - TIMING.script) * 1000;
+      g.meeting = { chapter: g.chapter, script, heard: [], statements: [] };
+      g.phaseEnds = now + TIMING.council * 1000;
       g.players.forEach((p) => { p.voted = false; p.seated = true; const s = h.secret[p.id]; s.vote = null; s.proposed = null; touch(h, p.id); });
       break;
     }
@@ -409,8 +405,6 @@ export function tick(h: Host, now: number) {
   const g = h.pub;
   if (g.phase === 'explore') {
     while (now - h.lastYield >= 1000) { h.lastYield += 1000; yieldInfluence(h, h.lastYield); }
-    const left = g.phaseEnds - now;
-    if (left <= 8_000 && !g.flags.includes(`bell${g.chapter}`)) { g.flags.push(`bell${g.chapter}`); feed(h, now, 'Bell is ringing. Council soon.', 'alert'); fx(h, now, 'bell', 'bell'); }
     for (const pr of g.projects) {
       if (pr.state === 'running' && pr.done <= now) finishProject(h, pr.id, now);
     }
@@ -420,12 +414,18 @@ export function tick(h: Host, now: number) {
   h.comboOffers = h.comboOffers.filter((p) => now - p.at < 20_000);
   if (nP !== h.proposals.length + h.comboOffers.length) h.dirty = true;
 
+  // Nobody is on a clock. Phases move on when the people at the table are
+  // ready; the AI players follow. Timers only pace a table with no humans.
   const humans = g.players.filter((p) => p.connected && !p.bot);
-  const allReady = humans.every((p) => g.ready.includes(p.id));
-  let advance = now >= g.phaseEnds;
-  if ((g.phase === 'intro' || g.phase === 'result') && allReady && humans.length) advance = true;
+  const allReady = humans.length > 0 && humans.every((p) => g.ready.includes(p.id));
+  let advance = humans.length === 0 && now >= g.phaseEnds;
+  if ((g.phase === 'intro' || g.phase === 'result' || g.phase === 'explore') && allReady) advance = true;
+  if (g.phase === 'gather' && humans.length > 0 && humans.every((p) => p.seated)) {
+    // The AI players never hold the table up: the ushers bring them in.
+    for (const p of g.players) if (p.bot && !p.seated) { p.seated = true; h.dirty = true; }
+  }
   if (g.phase === 'gather' && g.players.every((p) => p.seated || !p.connected) && now - g.phaseStart > 1500) advance = true;
-  if (g.phase === 'council' && g.meeting && now > g.meeting.scriptEnds + 4000 && g.players.every((p) => p.voted || !p.connected)) advance = true;
+  if (g.phase === 'council' && g.meeting && g.players.every((p) => p.voted || !p.connected)) advance = true;
   if (advance) {
     switch (g.phase) {
       case 'intro': enterPhase(h, 'explore', now); break;
@@ -477,9 +477,35 @@ export function act(h: Host, id: string, a: Action, now: number): boolean {
   if (!p) return false;
   const exploring = g.phase === 'explore';
   switch (a.a) {
-    case 'ready':
+    case 'heard': {
+      // Finished reading the council script: your ballot opens.
+      if (g.phase !== 'council' || !g.meeting) return false;
+      if (!g.meeting.heard.includes(id)) { g.meeting.heard.push(id); h.dirty = true; }
+      return true;
+    }
+    case 'call': {
+      // Ready to call the council. Press again to take it back.
+      if (g.phase !== 'explore') return false;
+      {
+        const i = g.ready.indexOf(id);
+        if (!a.on) { if (i >= 0) { g.ready.splice(i, 1); h.dirty = true; } return true; }
+        if (i >= 0) return true;
+        g.ready.push(id);
+        const humans = g.players.filter((q) => q.connected && !q.bot);
+        const n = humans.filter((q) => g.ready.includes(q.id)).length;
+        if (g.ready.length === 1) fx(h, now, 'bell', id);
+        if (humans.length > 1) feed(h, now, `${p.name} is ready for the council (${n}/${humans.length}).`, 'alert');
+        h.dirty = true;
+        return true;
+      }
+    }
+    case 'ready': {
+      // Done with a cutscene. (Never counts as calling the council: a late
+      // one from the last cutscene can arrive after the chapter has started.)
+      if (g.phase !== 'intro' && g.phase !== 'result') return false;
       if (!g.ready.includes(id)) { g.ready.push(id); h.dirty = true; }
       return true;
+    }
     case 'claim': return exploring && claim(h, p, a.sector, now);
     case 'ability': return ability(h, p, a.ability, a.sector, now);
     case 'repair': return exploring && repair(h, p, a, now);
@@ -568,8 +594,7 @@ export function act(h: Host, id: string, a: Action, now: number): boolean {
     }
     case 'sit': {
       if (g.phase !== 'gather' || p.seated) return false;
-      const ps = h.pos[id];
-      if (!ps || roomAt(ps.x, ps.y)?.id !== 'council') return false;
+      // Walk in, or ask to be shown to your seat: either way you sit down.
       p.seated = true;
       h.dirty = true;
       return true;
@@ -577,7 +602,7 @@ export function act(h: Host, id: string, a: Action, now: number): boolean {
     case 'state': return statement(h, p, a.kind, a.opt, a.target, now);
     case 'vote': {
       const m = g.meeting;
-      if (g.phase !== 'council' || p.voted || !m || now < m.scriptEnds) return false;
+      if (g.phase !== 'council' || p.voted || !m || !ballotOpen(h, p)) return false;
       const opt = CHAPTERS[g.chapter].ballot.find((o) => o.id === a.opt);
       if (!opt || !ballotVisible(opt, p.char, h.secret[id].intel)) return false;
       if (a.accuse && (!playerOf(h, a.accuse) || a.accuse === id)) return false;
@@ -592,6 +617,14 @@ export function act(h: Host, id: string, a: Action, now: number): boolean {
 
 const openCombo = (h: Host, a: string, b: string): Alliance | undefined =>
   h.pub.alliances.find((x) => !x.used && x.combo && ((x.a === a && x.b === b) || (x.b === a && x.a === b)));
+
+/** A player can speak and vote once they've read the council scene. The AI waits for the humans. */
+export function ballotOpen(h: Host, p: PlayerState) {
+  const m = h.pub.meeting;
+  if (!m) return false;
+  if (p.bot) return h.pub.players.every((q) => q.bot || !q.connected || m.heard.includes(q.id));
+  return m.heard.includes(p.id);
+}
 
 export function ballotVisible(o: BallotOption, char: CharId, intel: ReadonlySet<string>) {
   if (o.chars && !o.chars.includes(char)) return false;
@@ -1201,7 +1234,7 @@ function settleDeals(h: Host, news: string[]) {
 function statement(h: Host, p: PlayerState, kind: StatementKind, opt: string | undefined, target: string | undefined, now: number): boolean {
   const g = h.pub;
   const m = g.meeting;
-  if (g.phase !== 'council' || !m || now < m.scriptEnds) return false;
+  if (g.phase !== 'council' || !m || !ballotOpen(h, p)) return false;
   const mine = m.statements.filter((s) => s.by === p.id);
   if (mine.length >= 4) return false;
   const s = h.secret[p.id];
