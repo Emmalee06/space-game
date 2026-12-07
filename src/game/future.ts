@@ -1,11 +1,12 @@
+import { AGENDAS } from './agendas';
 import { FACTIONS } from './factions';
-import { NODE_DEF, controller } from './map';
 import type { FactionId, GameState } from './types';
 import { FACTION_IDS } from './types';
 
 /**
  * The thousand-year jump. The shared fate of the system comes from what
- * everyone did together; each power's legacy comes from what it did alone.
+ * everyone did together; each power's legacy comes from what it did alone;
+ * and each envoy's secret agenda is finally revealed.
  */
 
 export type SkyFate = 'web' | 'cage' | 'iron' | 'dark' | 'kite';
@@ -36,8 +37,8 @@ export function computeFuture(s: GameState): Future {
   return {
     sky,
     mire: s.flags.mireDrained ? 'drained' : s.flags.mireProtected || s.flags.sharedBrine ? 'thriving' : 'closed',
-    foundry: s.nodes.foundry.scarred ? 'scar' : s.factions.halcyon.credits >= 10 ? 'empire' : 'reserve',
-    lunaGone: s.nodes.luna.lost,
+    foundry: s.flags.foundryBurned ? 'scar' : s.flags.mireDrained ? 'empire' : 'reserve',
+    lunaGone: !!s.flags.lunaLost,
     sela: s.flags.selaSettled ? 'home' : s.flags.selaTitan ? 'titan' : 'gone',
   };
 }
@@ -79,28 +80,42 @@ export function vignettes(fu: Future): { scene: string; text: string }[] {
   return out;
 }
 
-export interface Standing { faction: FactionId; score: number; worlds: number; legacy: string }
+export interface Reckoning {
+  faction: FactionId;
+  agenda: string;
+  agendaTitle: string;
+  agendaBrief: string;
+  met: boolean;
+  kept: number;
+  broken: number;
+  sabotaged: FactionId[];
+  /** A rough sense of how it went for them (agenda 3, each kept pledge 1, each broken pledge -1). */
+  score: number;
+  legacy: string;
+}
 
-/** Sovereignty: what each power holds at the end. */
-export function standings(s: GameState): Standing[] {
-  const out: Standing[] = FACTION_IDS.map((f) => {
-    const worlds = Object.values(s.nodes).filter((n) => controller(n) === f);
-    const influence = Object.values(s.nodes).reduce((a, n) => a + (n.lost ? 0 : n.influence[f]), 0);
-    const trustIn = FACTION_IDS.reduce((a, o) => a + (o === f ? 0 : s.trust[o][f]), 0);
-    const score = worlds.reduce((a, n) => a + 3 + NODE_DEF[n.id].value * 2, 0) + Math.floor(influence / 2) + Math.floor(s.factions[f].credits / 2) + trustIn;
-    return { faction: f, score, worlds: worlds.length, legacy: legacy(s, f) };
-  });
-  const infl = (f: FactionId) => Object.values(s.nodes).reduce((a, n) => a + (n.lost ? 0 : n.influence[f]), 0);
-  return out.sort((a, b) => b.score - a.score || infl(b.faction) - infl(a.faction));
+/** Each envoy's secret agenda, pledges and sabotage, laid bare. */
+export function reckoning(s: GameState): Reckoning[] {
+  const all = s.outcomes.flatMap((o) => o.alliances);
+  return FACTION_IDS.map((f) => {
+    const ag = AGENDAS[s.secret.agendas[f]];
+    const met = ag ? ag.met(s, f) : false;
+    const kept = all.filter((a) => a.status === 'kept' && (a.from === f || a.to === f)).length;
+    const broken = all.filter((a) => a.status === 'broken' && a.breakers?.includes(f)).length;
+    const sabotaged = s.secret.tamperLog.filter((t) => t.by === f).map((t) => t.target);
+    const score = (met ? 3 : 0) + kept - (ag?.id === 'knife' ? 0 : broken);
+    return { faction: f, agenda: ag?.id ?? '', agendaTitle: ag?.title ?? '?', agendaBrief: ag?.brief ?? '', met, kept, broken, sabotaged, score, legacy: legacy(s, f) };
+  }).sort((a, b) => b.score - a.score);
 }
 
 /** How history remembers one power, from its own deeds. */
 function legacy(s: GameState, f: FactionId): string {
-  const d = new Set(s.factions[f].deeds);
+  const d = new Set(s.deeds[f]);
   const name = FACTIONS[f].short;
   if (d.has('burned the Foundry')) return `${name} fired first at the Foundry. Its historians still argue whether it was courage.`;
-  if (d.has('betrayed')) return `${name} broke its word. Treaties in the year 3300 still include a clause named after it.`;
   if (d.has('fired on refugees')) return `${name} fired on the Sela at Europa. The Sela have a word for that. It is also their word for winter.`;
+  if (d.has('broke a pledge') && d.has('saboteur')) return `${name} broke its word and cut other people's wires. Treaties in 3300 still include a clause named after it.`;
+  if (d.has('broke a pledge')) return `${name} broke its word in the council. Nobody remembers the vote. Everybody remembers that.`;
   if (d.has('drained Mire')) return `${name} helped drain Mire. It was, we are told, a very good price.`;
   if (d.has('held the keys')) return `${name} held the keys to the sky. Some say it never put them down.`;
   if (d.has('shut down the sky')) return `${name} turned out the lights to stop a war. Eleven ships never came home.`;
@@ -108,17 +123,18 @@ function legacy(s: GameState, f: FactionId): string {
   if (d.has('protected Mire')) return `${name} stood between Mire and the pumps. The Mirrow sing its name at every tide.`;
   if (d.has('shared the sky')) return `${name} gave away the keys. Half of history calls it naive. The other half is still alive.`;
   if (d.has('picked up the phone')) return `${name} picked up the phone when everyone else reached for the trigger.`;
+  if (d.has('saboteur')) return `${name} was seen in the dark, cutting other people's wires.`;
+  if (d.has('kept a pledge')) return `${name} kept its word. It is remembered as boring, which is a kind of compliment.`;
   if (d.has('fired wide')) return `${name} fired at the Foundry and missed. Everyone saw. Nobody forgot.`;
-  if (d.has('saboteur')) return `${name} was caught in the dark, cutting other people's wires.`;
   return `${name}? The archives mention it. Briefly.`;
 }
 
+/** Things nobody knew until now. */
 export function truths(s: GameState): string[] {
   const out: string[] = [];
-  if (s.lastEvent?.era === 4) out.push(s.flags.launchWasWeapon
+  if (s.outcomes.some((o) => o.era === 4)) out.push(s.flags.launchWasWeapon
     ? 'The launch from the Foundry was a real warhead. Quill never knew. A mining crew fired it. They hadn\'t been paid in a year.'
     : 'The launch from the Foundry was a mining charge with a broken guidance chip. It was never aimed at anything.');
-  const hidden = s.lastCommand?.log.filter((l) => l.text.startsWith('Someone sabotaged')).length ?? 0;
-  if (hidden) out.push('Somebody sabotaged their neighbours and was never caught. They\'re in the scoreboard. Smiling.');
+  for (const t of s.secret.tamperLog) out.push(`In the ${['', 'first', 'second', 'third', 'fourth'][t.era]} council, ${FACTIONS[t.by].envoyName} opened the relay and silenced ${FACTIONS[t.target].short}'s vote.`);
   return out;
 }

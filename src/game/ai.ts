@@ -1,23 +1,34 @@
-import { eventFor } from './events';
 import { FACTIONS } from './factions';
-import { NODE_DEF, controller, reachable, strength } from './map';
-import { orderProblem } from './orders';
-import type { FactionId, GameState, Order } from './types';
-import { FACTION_IDS, ORDERS_PER_TURN } from './types';
-import { pacted, rand } from './util';
+import { scenarioFor } from './scenarios';
+import type { FactionId, GameState } from './types';
+import { rand } from './util';
 
 /**
- * AI for empty seats. Utility-based with a dash of noise, driven by each
- * faction's personality. It plays the same rules as humans: no peeking at
- * hidden orders.
+ * AI envoys for empty seats. Each votes from its power's personality, its
+ * secret agenda and how it feels about the others, with a dash of noise. They
+ * play by the same rules as people: they never see anyone's vote.
  */
 
-export function aiEventChoice(s: GameState, f: FactionId): string {
+/** How much an agenda pushes an option in a scenario. */
+const AGENDA_PULL: Record<string, Partial<Record<string, number>>> = {
+  shelter: { welcome: 1.2, intercept: -1 },
+  border: { intercept: 0.8, identify: 0.5, welcome: -1 },
+  keys: { claim: 1.4, share: -0.5 },
+  commons: { share: 1.2, claim: -0.8 },
+  blind: { burn: 1.3, dark: 1 },
+  pumps: { drill: 1.4, protect: -0.6 },
+  shallows: { protect: 1.2, ask: 0.6, drill: -1.5 },
+  nobody: { intercept: -1, strike: -1.2, call: 0.8, welcome: 0.3 },
+  example: { intercept: 0.9, strike: 1.1 },
+};
+
+/** What an AI power would vote for in the current scenario. */
+export function aiChoice(s: GameState, f: FactionId, era: number): string {
   const p = FACTIONS[f].ai;
-  const ev = eventFor(currentEra(s));
+  const pull = AGENDA_PULL[s.secret.agendas[f]] ?? {};
   const score: Record<string, number> = {};
   const n = () => rand(s) * 0.6;
-  switch (ev.era) {
+  switch (era) {
     case 1:
       score.welcome = p.care + p.openness * 0.5 + n();
       score.intercept = p.aggression * 1.3 + n();
@@ -42,48 +53,50 @@ export function aiEventChoice(s: GameState, f: FactionId): string {
       score.wait = 0.4 + n();
       score.dark = p.care * 0.6 + n() - 0.2;
   }
+  for (const k of Object.keys(score)) score[k] += pull[k] ?? 0;
   return Object.entries(score).sort((a, b) => b[1] - a[1])[0][0];
 }
 
-export function aiOrders(s: GameState, f: FactionId): Order[] {
+/** Will an AI power pledge its vote to `choice` alongside `with_`? */
+export function aiAccepts(s: GameState, f: FactionId, with_: FactionId, choice: string): boolean {
   const p = FACTIONS[f].ai;
-  const reach = reachable(s.nodes, f);
-  const others = FACTION_IDS.filter((o) => o !== f);
-  const cands: { o: Order; v: number }[] = [];
-  const n = () => rand(s) * 0.8;
-
-  for (const id of reach) {
-    const node = s.nodes[id];
-    const mine = strength(node, f);
-    const best = Math.max(...others.map((o) => strength(node, o)));
-    const ctrl = controller(node);
-    const value = NODE_DEF[id].value;
-    // Expand where it's close or valuable
-    cands.push({ o: { kind: 'expand', node: id }, v: (ctrl === f ? 0.4 : 1.2) + value * 0.4 + (best - mine > 0 && best - mine < 6 ? 0.6 : 0) + p.greed * 0.3 + n() });
-    // Fortify contested ground you hold a stake in
-    if (mine > 0) cands.push({ o: { kind: 'fortify', node: id }, v: p.aggression * 1.2 + (best >= mine - 1 ? 0.6 : 0) + (id === FACTIONS[f].home ? 0.3 : 0) - s.tension * 0.05 + n() });
-    // Sabotage a world a rival is about to take
-    if (best > mine && ctrl !== f) cands.push({ o: { kind: 'sabotage', node: id }, v: p.aggression * 0.6 + (1 - p.care) * 0.4 - 0.4 + n() });
-    // Strike: only aggressive powers, only when enemy fleets are there
-    const enemyFleets = others.some((o) => node.garrison[o] > 0 && !pacted(s, f, o));
-    if (enemyFleets) cands.push({ o: { kind: 'strike', node: id }, v: p.aggression * 1.5 + s.tension * 0.05 - p.care - 0.6 + n() });
-  }
-  for (const o of others) {
-    const t = s.trust[f][o];
-    cands.push({ o: { kind: 'trade', target: o }, v: 0.6 + p.greed * 0.6 + t * 0.15 + n() });
-    if (!pacted(s, f, o)) cands.push({ o: { kind: 'pact', target: o }, v: 0.3 + p.care * 0.5 + t * 0.2 + (s.tension > 5 ? 0.4 : 0) + n() });
-  }
-  cands.sort((a, b) => b.v - a.v);
-  const out: Order[] = [];
-  for (const c of cands) {
-    if (out.length >= ORDERS_PER_TURN) break;
-    if (out.some((o) => o.kind === c.o.kind && o.node === c.o.node && o.target === c.o.target)) continue;
-    if (orderProblem(s, f, c.o, out) === null) out.push(c.o);
-  }
-  return out;
+  const lean = s.secret.leans[f];
+  if (lean === choice) return rand(s) < 0.9;
+  const never = (f === 'mirrow' && choice === 'drill') || (f === 'halcyon' && choice === 'strike');
+  if (never) return false;
+  return rand(s) < Math.max(0.05, Math.min(0.7, 0.12 + p.openness * 0.3 + s.trust[f][with_] * 0.08));
 }
 
-export function currentEra(s: GameState): number {
-  return 'era' in s.phase ? s.phase.era : 1;
+/** Will an AI power break its pledge when the vote comes? */
+export function aiBetrays(s: GameState, f: FactionId, with_: FactionId, choice: string): boolean {
+  const p = FACTIONS[f].ai;
+  const agenda = s.secret.agendas[f];
+  if (agenda === 'knife' && !s.deeds[f].includes('broke a pledge')) return rand(s) < 0.75;
+  if (agenda === 'friends') return false;
+  const lean = s.secret.leans[f];
+  if (lean === choice) return rand(s) < 0.03;
+  return rand(s) < Math.max(0, p.aggression * 0.35 + p.greed * 0.25 - s.trust[f][with_] * 0.06);
 }
 
+/** Can an AI envoy be talked round on its vote? */
+export function aiPersuaded(s: GameState, target: FactionId, by: FactionId, choice: string): boolean {
+  const p = FACTIONS[target].ai;
+  const never = (target === 'mirrow' && choice === 'drill') || (target === 'halcyon' && choice === 'strike');
+  if (never) return false;
+  if (s.secret.leans[target] === choice) return true;
+  const chance = Math.max(0.08, Math.min(0.85, 0.2 + p.openness * 0.4 + s.trust[target][by] * 0.09 - p.aggression * 0.1));
+  return rand(s) < chance;
+}
+
+/** What an AI envoy says when the council opens (it states its position; it may still change). */
+export function aiStatementText(f: FactionId, choice: string, era: number): string {
+  const label = scenarioFor(era).options.find((o) => o.id === choice)!.label.replace(/\.$/, '').toLowerCase();
+  const voice: Record<FactionId, string> = {
+    concord: `The Concord's position is simple. We should ${label}. I'd like that in the minutes.`,
+    vanta: `Vanta will ${label}. Anyone who disagrees can explain it to my fleet.`,
+    halcyon: `My board would like us to ${label}. My board is very persuasive.`,
+    mirrow: `The water tells us to ${label}. The water is usually right.`,
+    drift: `Our many minds lean to ${label}. Not all of us. Most.`,
+  };
+  return voice[f];
+}

@@ -10,7 +10,7 @@
  *  - OfflineTransport: single-player; messages loop back to yourself.
  */
 
-export type Channel = 'lobby' | 'state' | 'up' | 'chat' | 'pos';
+export type Channel = 'lobby' | 'state' | 'up' | 'chat' | 'pos' | 'priv';
 export type Handler = (channel: Channel, msg: unknown) => void;
 
 export interface Transport {
@@ -40,7 +40,7 @@ export class MqttTransport implements Transport {
 
   async connect(room: string, onMessage: Handler) {
     const mqtt = (await import('mqtt')).default;
-    this.base = `elysium/v3/${room}`;
+    this.base = `elysium/v5/${room}`;
     let lastErr: unknown = null;
     for (const url of this.brokers) {
       try {
