@@ -11,9 +11,9 @@
 ```
 
 - **Rooms** are four-letter codes. The invite link (`?room=ABCD&relay=…`) pre-fills the code and pins the relay, so everyone meets on the same one.
-- **The host is the referee.** The host's browser runs the pure rules in `src/game` and broadcasts the public state after every change. Guests send *actions* (`event` choice, `orders`, `ready`) and render whatever comes back. Nobody can see anyone else's choice until the host reveals it.
-- **Hidden information:** pending choices and orders never leave the host. `publicView()` strips them before broadcasting.
-- **Timers** are owned by the host. Each phase has a deadline, and anyone who hasn't answered gets the default. Clients show countdowns adjusted for the host's clock.
+- **The host is the referee.** The host's browser runs the pure rules in `src/game` and broadcasts the public state after every change. Guests send *actions* (`ready`, `seat`, council statements, `vote`, pledges, and the two sabotage actions `tamper` and `intercept`) and render whatever comes back. Nobody can see anyone else's choice until the host reveals it.
+- **Hidden information:** pending votes, sealed orders and tampering never leave the host. `publicView()` strips them before broadcasting, and each player's own secrets go out on their private channel (`privateView()`).
+- **No timers.** A phase advances only when every player is ready, seated or has voted. Player positions aboard the ship are sent about ten times a second so everyone sees everyone walking.
 - **Dropouts:** a player silent for 20s mid-game is handed to the AI. Empty seats are AI from the start.
 - **Late messages:** `lobby` and `state` are *retained* on the relay, so a reconnecting player immediately gets the latest.
 

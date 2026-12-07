@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "relay:local": "node scripts/local-relay.cjs",
-    "test:mp": "node scripts/mp-test.cjs"
+    "test:mp": "node scripts/mp-test.cjs",
+    "test:play": "node scripts/play-test.cjs"
   },
   "devDependencies": {
     "aedes": "^0.51.3",

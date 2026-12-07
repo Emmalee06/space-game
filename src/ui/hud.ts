@@ -129,17 +129,14 @@ export class Hud {
   }
 
   /**
-   * The decision. Short options, no spoilers. If `deadline` is given (ms
-   * epoch, local clock), shows a draining pellet bar and resolves null on
-   * expiry.
+   * The decision: the dialogue box becomes the choices, in place. Short
+   * options, no spoilers, and no clock: it waits for as long as you think.
    */
-  choose(prompt: string, options: { id: string; label: string }[], tok: Token, deadline?: number): Promise<string | null> {
+  choose(prompt: string, options: { id: string; label: string }[], tok: Token): Promise<string | null> {
     return new Promise((resolve) => {
       const box = el('div', 'choices no-advance');
       const head = el('div', 'choices-head');
-      const p = el('div', 'choices-prompt', prompt);
-      const timer = el('div', 'pellets timer');
-      head.append(p, timer);
+      head.append(el('div', 'choices-prompt', prompt));
       const list = el('div', 'choices-list');
       let sel = 0, finished = false;
       const btns = options.map((o, i) => {
@@ -150,41 +147,31 @@ export class Hud {
         return b;
       });
       const paint = () => btns.forEach((b, i) => b.classList.toggle('sel', i === sel));
-      const total = deadline ? Math.max(1, Math.round((deadline - Date.now()) / 1000)) : 0;
-      const pels = Array.from({ length: Math.min(total, 30) }, () => el('span', 'pel on'));
-      timer.append(...pels);
-      const iv = window.setInterval(() => {
-        if (tok.dead) return finish(null);
-        if (!deadline) return;
-        const left = (deadline - Date.now()) / 1000;
-        const on = Math.ceil((left / total) * pels.length);
-        pels.forEach((pe, i) => pe.classList.toggle('on', i < on));
-        timer.classList.toggle('low', left < 4);
-        if (left <= 0) finish(null);
-      }, 200);
-      let lastSec = -1;
-      const tickIv = window.setInterval(() => { if (deadline) { const s = Math.ceil((deadline - Date.now()) / 1000); if (s !== lastSec && s <= 5 && s > 0) audio.sfx('tick'); lastSec = s; } }, 100);
+      const iv = window.setInterval(() => { if (tok.dead) finish(null); }, 200);
       const key = (e: KeyboardEvent) => {
-        if (e.code === 'ArrowDown' || e.code === 'ArrowRight') { sel = (sel + 1) % options.length; audio.sfx('select'); paint(); }
-        else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') { sel = (sel + options.length - 1) % options.length; audio.sfx('select'); paint(); }
+        if (e.target instanceof HTMLInputElement) return;
+        if (e.code === 'ArrowDown' || e.code === 'ArrowRight' || e.code === 'KeyS') { sel = (sel + 1) % options.length; audio.sfx('select'); paint(); }
+        else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft' || e.code === 'KeyW') { sel = (sel + options.length - 1) % options.length; audio.sfx('select'); paint(); }
         else if (/^Digit[1-9]$/.test(e.code)) { const n = +e.code.slice(5) - 1; if (n < options.length) pick(n); }
-        else if (e.code === 'Enter' || e.code === 'Space') pick(sel);
+        else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE') pick(sel);
         else return;
         e.preventDefault();
+        e.stopPropagation();
       };
       const finish = (id: string | null) => {
         if (finished) return;
         finished = true;
-        clearInterval(iv); clearInterval(tickIv);
-        window.removeEventListener('keydown', key);
+        clearInterval(iv);
+        window.removeEventListener('keydown', key, true);
         resolve(id);
       };
       const pick = (i: number) => {
+        if (finished) return;
         audio.sfx('confirm');
         btns[i].classList.add('picked');
-        setTimeout(() => finish(options[i].id), 300);
+        setTimeout(() => finish(options[i].id), 220);
       };
-      setTimeout(() => window.addEventListener('keydown', key), 250);
+      setTimeout(() => window.addEventListener('keydown', key, true), 250);
       box.append(head, list);
       this.console.replaceChildren(box);
       paint();

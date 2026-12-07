@@ -1,0 +1,58 @@
+{
+ "id": "quarters",
+ "w": 600,
+ "h": 270,
+ "layers": [
+  {
+   "id": "sky",
+   "src": "sky.png",
+   "parallax": 0.15
+  },
+  {
+   "id": "room",
+   "src": "room.png",
+   "parallax": 1
+  },
+  {
+   "id": "light",
+   "src": "light.png",
+   "parallax": 1,
+   "blend": "lighter"
+  },
+  {
+   "id": "fore",
+   "src": "fore.png",
+   "parallax": 1.25
+  }
+ ],
+ "lights": [
+  {
+   "x": 192,
+   "y": 120,
+   "r": 36,
+   "color": "#f6b468",
+   "flicker": 0.08
+  },
+  {
+   "x": 192,
+   "y": 160,
+   "r": 36,
+   "color": "#f6b468",
+   "flicker": 0.08
+  },
+  {
+   "x": 384,
+   "y": 107,
+   "r": 110,
+   "color": "#f6b468",
+   "flicker": 0.07
+  },
+  {
+   "x": 530,
+   "y": 160,
+   "r": 60,
+   "color": "#7997e6",
+   "flicker": 0.05
+  }
+ ]
+}

@@ -1,0 +1,58 @@
+{
+ "id": "council",
+ "w": 720,
+ "h": 270,
+ "layers": [
+  {
+   "id": "sky",
+   "src": "sky.png",
+   "parallax": 0.15
+  },
+  {
+   "id": "room",
+   "src": "room.png",
+   "parallax": 1
+  },
+  {
+   "id": "light",
+   "src": "light.png",
+   "parallax": 1,
+   "blend": "lighter"
+  },
+  {
+   "id": "fore",
+   "src": "fore.png",
+   "parallax": 1.25
+  }
+ ],
+ "lights": [
+  {
+   "x": 320,
+   "y": 164,
+   "r": 70,
+   "color": "#55dcc6",
+   "flicker": 0.06
+  },
+  {
+   "x": 180,
+   "y": 75,
+   "r": 120,
+   "color": "#ff7cc8",
+   "flicker": 0.05
+  },
+  {
+   "x": 440,
+   "y": 75,
+   "r": 120,
+   "color": "#ff7cc8",
+   "flicker": 0.05
+  },
+  {
+   "x": 300,
+   "y": 120,
+   "r": 140,
+   "color": "#caa9f3",
+   "flicker": 0.02
+  }
+ ]
+}

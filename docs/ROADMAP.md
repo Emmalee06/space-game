@@ -1,19 +1,18 @@
 # Roadmap
 
-## v0.3: grand strategy + multiplayer ✅
-- [x] Online rooms: 4-letter codes, lobby, 2–5 players, host-authoritative state sync, AI for empty seats and dropouts
-- [x] Secret simultaneous choices; "The System Answered" reveal; quick-chat diplomacy and whispers
-- [x] Strategy layer: 9 worlds, influence and fleets, credits, trust, pacts, sabotage, strikes, tension, the Lattice
-- [x] Four crises rewritten as N-player dilemmas; 8 endings; sovereignty scoreboard and legacies
-- [x] Finer pixel art (480×270) inside a painted console bezel; 7 new portraits; new species (Drift, Sela)
-- [x] Tests: hundreds of full rule games; a 3-player end-to-end online test against a real MQTT relay
+## v0.5: the ship and the council ✅
+- [x] Scenario loop: intro cinematic → explore & discuss → council → secret vote → consequences, four times, then +1000 years
+- [x] No strategy layer, no map, no resources, no timers
+- [x] Walkable ship in layered pixel art (eight rooms on two decks), crew and envoys with directional walk and idle animations
+- [x] Council chamber as a scene: every member at the table, several camera angles, visual-novel dialogue box, choices in place
+- [x] Online: see each other aboard, talk and whisper, pledges kept or broken, sealed orders, relay tampering and comms intercepts
+- [x] Art pipeline: PNG + Aseprite-style JSON + layered `.ase` sources in `art/source`
+- [x] Solo and 3-player end-to-end play-tests
 
 ## Next
+- [ ] Hand-edit the art in Aseprite/Pixelorama on a machine that has them (see the README)
+- [ ] Door leaves that slide open as sprites; more props to examine in each room
 - [ ] Host migration, so the game survives the host leaving
-- [ ] Our own relay (or PartyKit/Ably) for reliability; private rooms
-- [ ] More crises per game, drawn from a larger pool, so replays differ
-- [ ] Order animations on the map (fleets flying along lanes, influence pulses)
-- [ ] Balance pass using AI-vs-AI tournaments
-- [ ] LLM chronicle and diplomat voices (see `AI.md`)
-- [ ] Accessibility: text speed, reduced motion, colour-blind-safe faction markers
-- [ ] Mobile layout polish (it works in landscape; it could be nicer)
+- [ ] More scenarios, drawn from a larger pool, so replays differ
+- [ ] Accessibility: text speed, reduced motion
+- [ ] Mobile layout polish

@@ -397,3 +397,21 @@ def railing(cv: Canvas, x0, x1, y, mat='steel', lvl=0.4, step=14, h=16):
     for x in range(x0, x1, step):
         cv.rect(x, y, 2, h, mat, lvl + 0.05)
         cv.px(x, y, mat, lvl + 0.35)
+
+
+def reflect(cv: Canvas, hole, mat='blue', lvl=0.22, squash=0.55, y_axis=FLOOR_TOP, strength=1.0, seed=0):
+    """Glossy floor: the window shapes mirrored onto the floor, squashed, broken by dithered streaks."""
+    ys, xs = np.nonzero(hole)
+    r = rng(seed)
+    streak = value_noise(cv.h, cv.w, 3, seed + 3, octaves=2)
+    for y, x in zip(ys, xs):
+        if y > y_axis - 4:
+            continue
+        ry = int(y_axis + (y_axis - y) * squash) - 14
+        if ry <= y_axis or ry >= cv.h:
+            continue
+        if cv.mat[ry, x] == 0 or not (y_axis <= ry):
+            continue
+        fade = 1 - (ry - y_axis) / (cv.h - y_axis)
+        if streak[ry, x] * fade * strength > 0.38:
+            cv.lvl[ry, x] += lvl * fade

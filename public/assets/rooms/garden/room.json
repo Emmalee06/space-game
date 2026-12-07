@@ -1,0 +1,100 @@
+{
+ "id": "garden",
+ "w": 640,
+ "h": 270,
+ "layers": [
+  {
+   "id": "sky",
+   "src": "sky.png",
+   "parallax": 0.15
+  },
+  {
+   "id": "room",
+   "src": "room.png",
+   "parallax": 1
+  },
+  {
+   "id": "light",
+   "src": "light.png",
+   "parallax": 1,
+   "blend": "lighter"
+  },
+  {
+   "id": "fore",
+   "src": "fore.png",
+   "parallax": 1.25
+  }
+ ],
+ "lights": [
+  {
+   "x": 104,
+   "y": 92,
+   "r": 40,
+   "color": "#ff7cc8",
+   "flicker": 0.03
+  },
+  {
+   "x": 104,
+   "y": 122,
+   "r": 40,
+   "color": "#ff7cc8",
+   "flicker": 0.03
+  },
+  {
+   "x": 104,
+   "y": 152,
+   "r": 40,
+   "color": "#ff7cc8",
+   "flicker": 0.03
+  },
+  {
+   "x": 410,
+   "y": 212,
+   "r": 100,
+   "color": "#55dcc6",
+   "flicker": 0.05
+  },
+  {
+   "x": 330,
+   "y": 185,
+   "r": 54,
+   "color": "#ff7cc8",
+   "flicker": 0.05
+  },
+  {
+   "x": 480,
+   "y": 182,
+   "r": 72,
+   "color": "#55dcc6",
+   "flicker": 0.05
+  },
+  {
+   "x": 160,
+   "y": 187,
+   "r": 42,
+   "color": "#ff7cc8",
+   "flicker": 0.05
+  },
+  {
+   "x": 520,
+   "y": 135,
+   "r": 30,
+   "color": "#ff7cc8",
+   "flicker": 0.05
+  },
+  {
+   "x": 20,
+   "y": 183,
+   "r": 66,
+   "color": "#55dcc6",
+   "flicker": 0.05
+  },
+  {
+   "x": 250,
+   "y": 120,
+   "r": 140,
+   "color": "#9af2e0",
+   "flicker": 0.02
+  }
+ ]
+}

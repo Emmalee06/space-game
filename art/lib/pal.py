@@ -28,6 +28,11 @@ RAMPS = {
     'warm': ['#1a0a1e', '#36142a', '#5c2232', '#8a3a3a', '#b8583e', '#e0844a', '#f6b468', '#ffe0a0', '#fff6dc'],
     # aged wood / leather, violet-brown
     'wood': ['#0e0818', '#1e1024', '#301a30', '#46263a', '#5e3640', '#7a4a48', '#9a6656', '#c08c72'],
+    # skin, light and deep, shadows leaning violet
+    'skin': ['#1e1024', '#3a1e36', '#5e3444', '#8a5258', '#b8786e', '#dca08a', '#f2c6aa', '#ffe6d2'],
+    'skindk': ['#120a1a', '#24142a', '#3a2232', '#56323c', '#744846', '#94604e', '#b47e62', '#d2a07e'],
+    # bone / white hair, cool
+    'bone': ['#141230', '#2a2850', '#4a4a78', '#7676a4', '#a6a6cc', '#d0d0ea', '#f0f0fc', '#ffffff'],
     # deep space
     'space': ['#020310', '#05061a', '#080a28', '#0c1040', '#0e155e', '#18247a', '#26389a'],
 }

@@ -6,7 +6,7 @@ The rule is that AI may *play* and *voice* the world, but the rules engine owns 
 
 | System | Where | What it does |
 | --- | --- | --- |
-| **AI powers** | `src/game/ai.ts` | Empty seats are played by utility-based AI with a personality per power (aggression, greed, care, openness). They answer crises and issue orders under the same rules and information as humans. |
+| **AI powers** | `src/game/ai.ts` | Empty seats are played by utility-based AI with a personality per power (aggression, greed, care, openness). They walk the ship, speak in council, offer and keep (or break) pledges, and vote under the same rules and information as humans. |
 | **Dropout takeover** | `src/net/room.ts` | If a human disconnects mid-game, the AI takes their seat after 20s. |
 | **Propaganda news** | `events.ts` | Every crisis is reported by each power's media in its own voice. |
 | **Generated history** | `future.ts` | The future, the ending and each power's legacy are derived from what actually happened. |

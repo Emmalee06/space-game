@@ -6,12 +6,10 @@ const stage = new Stage(document.getElementById('app')!);
 const q = new URLSearchParams(location.search);
 
 async function boot() {
-  // Dev tools: ?gallery shows every portrait, ?scene=<id> previews one scene.
-  if (q.has('walkers')) { (await import('./dev/gallery')).walkerSheet(); return; }
-  if (q.has('people')) { (await import('./dev/gallery')).peopleSheet(); return; }
-  if (q.has('gallery') || q.get('scene')) {
+  // Dev previews: ?scene=<id> shows one scene, ?ship=<area> walks a room with the cast in it.
+  if (q.get('scene') || q.get('ship')) {
     const dev = await import('./dev/gallery');
-    if (q.has('gallery')) dev.gallery(stage);
+    if (q.get('ship')) dev.previewShip(stage, q.get('ship')!, Number(q.get('x') ?? 300));
     else dev.previewScene(stage, q.get('scene')!);
     return;
   }
