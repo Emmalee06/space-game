@@ -1,0 +1,37 @@
+{
+ "id": "observatory",
+ "w": 640,
+ "h": 270,
+ "layers": [
+  {
+   "id": "sky",
+   "src": "sky.png",
+   "parallax": 0.15
+  },
+  {
+   "id": "room",
+   "src": "room.png",
+   "parallax": 1
+  },
+  {
+   "id": "light",
+   "src": "light.png",
+   "parallax": 1,
+   "blend": "lighter"
+  },
+  {
+   "id": "fore",
+   "src": "fore.png",
+   "parallax": 1.25
+  }
+ ],
+ "lights": [
+  {
+   "x": 448,
+   "y": 150,
+   "r": 50,
+   "color": "#f6b468",
+   "flicker": 0.05
+  }
+ ]
+}

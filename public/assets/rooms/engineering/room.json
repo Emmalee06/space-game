@@ -1,0 +1,65 @@
+{
+ "id": "engineering",
+ "w": 760,
+ "h": 270,
+ "layers": [
+  {
+   "id": "sky",
+   "src": "sky.png",
+   "parallax": 0.15
+  },
+  {
+   "id": "room",
+   "src": "room.png",
+   "parallax": 1
+  },
+  {
+   "id": "light",
+   "src": "light.png",
+   "parallax": 1,
+   "blend": "lighter"
+  },
+  {
+   "id": "fore",
+   "src": "fore.png",
+   "parallax": 1.25
+  }
+ ],
+ "lights": [
+  {
+   "x": 320,
+   "y": 110,
+   "r": 220,
+   "color": "#55dcc6",
+   "flicker": 0.08
+  },
+  {
+   "x": 120,
+   "y": 140,
+   "r": 60,
+   "color": "#f6b468",
+   "flicker": 0.12
+  },
+  {
+   "x": 560,
+   "y": 122,
+   "r": 70,
+   "color": "#caa9f3",
+   "flicker": 0.05
+  },
+  {
+   "x": 443,
+   "y": 83,
+   "r": 60,
+   "color": "#e0844a",
+   "flicker": 0.25
+  },
+  {
+   "x": 683,
+   "y": 83,
+   "r": 60,
+   "color": "#e0844a",
+   "flicker": 0.25
+  }
+ ]
+}

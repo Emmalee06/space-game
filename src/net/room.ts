@@ -37,7 +37,7 @@ export type UpMsg =
   | { t: 'bye'; id: string };
 
 export interface ChatMsg { seq: number; from: string; name: string; char: CharId | null; to: string | null; text: string; at: number }
-export interface Pos { id: string; room: RoomId; x: number; y: number; face: 1 | -1; moving: boolean; at: number }
+export interface Pos { id: string; room: RoomId; area: string; x: number; y: number; face: 'l' | 'r' | 'u' | 'd'; moving: boolean; at: number }
 
 export const MIN_PLAYERS = 1;
 export const MAX_PLAYERS = 5;

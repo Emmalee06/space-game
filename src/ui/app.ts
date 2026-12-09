@@ -1,21 +1,21 @@
-import { portrait } from '../art/characters';
-import { galaxyScene } from '../art/scenes/space';
+import { portraitOf } from '../art/ink/people';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
-import { tween } from '../engine/tween';
 import { CHARACTERS } from '../game/characters';
 import type { CharId } from '../game/types';
 import { CHAR_IDS } from '../game/types';
 import { MAX_PLAYERS, Room, loadSession, newCode, type Session } from '../net/room';
 import { DEFAULT_BROKERS, LocalTransport, MqttTransport, OfflineTransport, transportFromUrl, type Transport } from '../net/transport';
 import { canvasCopy, el } from './dom';
+import { TitleScene } from '../world/title';
 import { GameView } from './gameView';
-import { Hud, escapeHtml } from './hud';
+import { Hud } from './hud';
 
 /**
- * Title → (solo | host | join | rejoin) → choose character → lobby → game.
- * Rooms are joined with a four-letter code; ?room=ABCD pre-fills it.
- * Only real people are seated: no bots ever fill empty chairs.
+ * Title (ELYSIUM, START GAME) → (create a room | join one | rejoin | play
+ * solo) → choose your delegate → lobby → game. Rooms are joined with a
+ * four-letter code; ?room=ABCD in the URL pre-fills it for invite links.
+ * Only the people in the room play: there are no AI seats.
  */
 export class App {
   private hud: Hud;
@@ -27,17 +27,26 @@ export class App {
     try { this.name = localStorage.getItem('elysium.name') || `Delegate-${Math.floor(Math.random() * 90 + 10)}`; } catch { this.name = 'Delegate'; }
   }
 
+  private titleScene = new TitleScene();
+
+  /** The home screen: the vista, the name, one button. */
   title() {
-    const sc = galaxyScene();
-    void this.stage.show(sc, 'black', 1.2);
-    void tween(sc.cam, { y: -8 }, 24000);
-    this.hud.update(null, null, null);
-    this.hud.setButtons([]);
+    void this.stage.show(this.titleScene, this.stage.time > 0 ? 'black' : 'cut', 1.0);
     this.hud.setKnob(null);
     this.hud.menuBtn.onclick = null;
-    this.hud.onPlayer = null;
+    this.hud.clearConsole();
     audio.setMood('space');
-    this.stage.overlay.replaceChildren(el('div', 'title-logo', '<div class="logo">ELYSIUM</div><div class="logo-sub">THE COUNCIL SHIP · 2240 – 2550</div>'));
+    const logo = el('div', 'title-logo', '<div class="logo">ELYSIUM</div>');
+    const start = el('button', 'btn start no-advance', 'START GAME');
+    start.onclick = () => { audio.unlock(); this.hud.syncMute(); audio.sfx('confirm'); this.menu(); };
+    logo.appendChild(start);
+    this.stage.overlay.replaceChildren(logo);
+    if (new URLSearchParams(location.search).get('room')) this.menu();
+  }
+
+  /** After START: your name, then create, join, rejoin or play solo. */
+  private menu() {
+    this.stage.overlay.replaceChildren(el('div', 'title-logo small', '<div class="logo">ELYSIUM</div>'));
     const box = el('div', 'menu no-advance');
     const nameIn = el('input', 'name-in') as HTMLInputElement;
     nameIn.maxLength = 16; nameIn.value = this.name; nameIn.spellcheck = false;
@@ -45,31 +54,30 @@ export class App {
     const code = el('input', 'code-in') as HTMLInputElement;
     code.maxLength = 4; code.placeholder = 'CODE'; code.value = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
     code.oninput = () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); };
-    const host = el('button', 'btn primary', '◆ HOST A ROOM');
-    const join = el('button', 'btn', 'JOIN');
-    const solo = el('button', 'btn', 'PLAY ALONE');
+    const host = el('button', 'btn primary', 'CREATE A ROOM');
+    const join = el('button', 'btn primary', 'JOIN');
+    const solo = el('button', 'btn', 'PLAY SOLO');
+    const back = el('button', 'btn ghost', 'BACK');
     const sess = loadSession();
     const rejoin = sess ? el('button', 'btn rejoin', `↻ REJOIN ${sess.code}`) : null;
-    box.append(el('div', 'menu-row', '<span class="lbl">YOUR NAME</span>'), nameIn, el('div', 'menu-btns'),
-      el('div', 'menu-foot', '1–5 real players · about 5 minutes · no timers · invite friends with the room code'));
+    box.append(
+      el('div', 'menu-row', '<span class="lbl">YOUR NAME</span>'), nameIn,
+      el('div', 'menu-btns'),
+      el('div', 'menu-foot', `1–${MAX_PLAYERS} players · only the people in the room play · no timers`),
+    );
     const btns = box.querySelector('.menu-btns')!;
     const joinWrap = el('div', 'join-wrap'); joinWrap.append(code, join);
-    btns.append(host, joinWrap, solo);
+    btns.append(host, joinWrap);
     if (rejoin) btns.append(rejoin);
+    btns.append(solo, back);
     this.hud.console.replaceChildren(box);
-    const unlock = () => { audio.unlock(); this.hud.syncMute(); };
-    host.onclick = () => { unlock(); audio.sfx('confirm'); void this.connect(transportFromUrl(), newCode(), true); };
-    solo.onclick = () => { unlock(); audio.sfx('confirm'); void this.connect(new OfflineTransport(), 'SOLO', true); };
-    join.onclick = () => {
-      unlock();
-      if (code.value.length !== 4) { code.focus(); code.classList.add('shake'); setTimeout(() => code.classList.remove('shake'), 400); return; }
-      audio.sfx('confirm');
-      void this.connect(transportFromUrl(), code.value, false);
-    };
-    if (rejoin && sess) rejoin.onclick = () => { unlock(); audio.sfx('confirm'); void this.rejoin(sess); };
+    solo.onclick = () => { audio.sfx('confirm'); void this.connect(new OfflineTransport(), 'SOLO', true); };
+    host.onclick = () => { audio.sfx('confirm'); void this.connect(transportFromUrl(), newCode(), true); };
+    back.onclick = () => { audio.sfx('select'); this.title(); };
+    join.onclick = () => { if (code.value.length !== 4) { code.focus(); code.classList.add('shake'); setTimeout(() => code.classList.remove('shake'), 400); return; } audio.sfx('confirm'); void this.connect(transportFromUrl(), code.value, false); };
+    if (rejoin && sess) rejoin.onclick = () => { audio.sfx('confirm'); void this.rejoin(sess); };
   }
 
-  /** Come back to a game after a reload or a dropped connection: same seat, same progress. */
   private async rejoin(sess: Session) {
     let t: Transport;
     if (sess.net === 'local') t = new LocalTransport();
@@ -93,11 +101,11 @@ export class App {
     }
     this.hud.note(`<b>Connecting${transport.label === 'offline' ? '' : ` to room ${code}`}…</b>`);
     this.hud.setKnob('BACK');
-    this.hud.onKnob = () => { room.leave(); this.title(); };
+    this.hud.onKnob = () => { room.leave(); this.menu(); };
     try {
       await room.join();
     } catch (e) {
-      this.hud.note(`<b class="red">Couldn't connect.</b> ${escapeHtml(String((e as Error).message ?? e))}<br><span class="dim">Check your connection, or try again in a moment.</span>`);
+      this.hud.note(`<b class="red">Couldn't connect.</b> ${escape(String((e as Error).message ?? e))}<br><span class="dim">Check your connection, or try again in a moment.</span>`);
       return;
     }
     this.lobby(room);
@@ -108,12 +116,10 @@ export class App {
     for (const c of CHAR_IDS) {
       const d = CHARACTERS[c];
       const by = owner(c);
-      const card = el('button', `card${mine === c ? ' mine' : ''}${by && mine !== c ? ' taken' : ''}`);
+      const card = el('button', `card${mine === c ? ' mine' : ''}${by ? ' taken' : ''}`);
       card.style.setProperty('--fc', d.color);
-      // Only name, portrait and personality: gifts stay hidden until play.
-      card.append(canvasCopy(portrait(c), 'card-portrait'), el('div', 'card-name', d.name), el('div', 'card-species', d.title.toUpperCase()), el('div', 'card-pitch', escapeHtml(d.personality)),
-        el('div', 'card-by', by ? escapeHtml(by) : mine === c ? 'YOU' : 'OPEN'));
-      card.onclick = () => { if (!by || mine === c) { audio.sfx('select'); onPick(c); } };
+      card.append(canvasCopy(portraitOf(c, {}, 96), 'card-portrait'), el('div', 'card-name', d.name), el('div', 'card-species', d.title), el('div', 'card-pitch', d.personality), el('div', 'card-by', by ?? (mine === c ? 'YOU' : 'OPEN')));
+      card.onclick = () => { if (!by) { audio.sfx('select'); onPick(c); } };
       wrap.appendChild(card);
     }
     return wrap;
@@ -123,7 +129,7 @@ export class App {
     const solo = room.transport.label === 'offline';
     let started = false;
     const off = room.on(() => render());
-    const leave = () => { off(); room.leave(); this.title(); };
+    const leave = () => { off(); room.leave(); this.menu(); };
     const render = () => {
       if (started) return;
       const l = room.lobby;
@@ -137,19 +143,18 @@ export class App {
       if (!room.isHost && !room.me && l.players.length >= MAX_PLAYERS) { this.hud.note(`<b>Room ${room.code} is full.</b> <span class="dim">Five delegates is the limit.</span>`); return; }
       const owner = (c: CharId) => { const p = l.players.find((x) => x.char === c); return p && p.id !== room.id ? p.name : null; };
       this.stage.overlay.replaceChildren(this.cards((c) => room.pick(c), owner, room.myChar));
-      this.hud.update(null, room, room.myChar);
-      const picked = l.players.filter((p) => p.char).length;
-      const relay = (room.transport as { relay?: string }).relay;
-      const net = new URLSearchParams(location.search).get('net');
-      const invite = `${location.origin}${location.pathname}?room=${room.code}${relay ? `&relay=${relay}` : ''}${net ? `&net=${net}` : ''}`;
-      const list = l.players.map((p) => `<span class="pl" style="--fc:${p.char ? CHARACTERS[p.char].color : '#9a8ec0'}">${p.id === l.host ? '★ ' : ''}${escapeHtml(p.name)}${p.char ? ' · ' + CHARACTERS[p.char].name : ' · choosing…'}</span>`).join('');
       if (solo) {
-        this.hud.console.replaceChildren(el('div', 'lobby no-advance', `<div class="dim"><b class="hl">Choose your delegate.</b> You will play alone: no one else sits at the table. Each delegate has a hidden gift you will discover aboard the ship.</div>`));
+        this.hud.console.replaceChildren(el('div', 'lobby no-advance', '<div class="dim"><b class="hl">Choose your delegate.</b> You play alone: nobody else sits at the table. Each delegate has a hidden gift, which wakes once you are aboard.</div>'));
       } else {
+        const relay = (room.transport as { relay?: string }).relay;
+        const net = new URLSearchParams(location.search).get('net');
+        const invite = `${location.origin}${location.pathname}?room=${room.code}${relay && relay !== 'localhost' ? `&relay=${relay}` : ''}${net ? `&net=${net}` : ''}`;
+        const list = l.players.map((p) => `<span class="pl" style="--fc:${p.char ? CHARACTERS[p.char].color : '#9a8ec0'}">${p.id === l.host ? '★ ' : ''}${escape(p.name)}${p.char ? ' · ' + CHARACTERS[p.char].name : ' · choosing…'}</span>`).join('');
+        const picked = l.players.filter((p) => p.char).length;
         this.hud.console.replaceChildren(el('div', 'lobby no-advance', `
-          <div class="lobby-top"><span>ROOM</span><b class="big-code">${room.code}</b><button class="mini copy">COPY INVITE</button><span class="dim small">${escapeHtml(room.transport.label)}</span></div>
+          <div class="lobby-top"><span>ROOM</span><b class="big-code">${room.code}</b><button class="mini copy">COPY INVITE LINK</button><span class="dim small">${escape(room.transport.label)}</span></div>
           <div class="lobby-players">${list}</div>
-          <div class="dim">${room.myChar ? '' : '<b class="hl">Choose your delegate above.</b> '}${room.isHost ? `${picked} of ${l.players.length} ready · up to ${MAX_PLAYERS} players. Only the people here will play. Turn <b>START</b> when everyone has chosen.` : 'Waiting for the host to start…'}</div>`));
+          <div class="dim">${room.myChar ? '' : '<b class="hl">Choose your delegate above.</b> '}${room.isHost ? `${picked} of ${l.players.length} ready. Only the people here will play. Press <b>START</b> when everyone has chosen.` : 'Waiting for the host to start…'}</div>`));
         this.hud.console.querySelector('.copy')?.addEventListener('click', () => { void navigator.clipboard?.writeText(invite); audio.sfx('confirm'); });
       }
       if (room.isHost) {
@@ -175,16 +180,19 @@ export class App {
   }
 
   private help() {
-    const p = el('div', 'panel help no-advance');
+    const p = el('div', 'panel help');
     p.innerHTML = `<div class="banner">HOW TO PLAY</div>
-      <p><b>2240.</b> Alien ships wait at Earth's border. You are one of up to five delegates aboard the council ship <b>ELYSIUM</b>.</p>
-      <p><b>Explore</b> (WASD or click): talk to the strange crew, solve their problems, find hidden things. Discoveries earn <b>Power Points</b> (rarer = more). Your delegate has a <b>hidden gift</b>, revealed aboard.</p>
-      <p><b>Chat</b> (T) any time. Thoughtful messages earn a little; abuse costs points. Make <b>secret alliances</b> (ALLIES). Changing someone's mind earns influence.</p>
-      <p><b>Council:</b> choose an option and commit Power Points. Most points wins. Votes stay secret until everyone has voted. Ties: most voters, then the most influential delegate, then the Charter.</p>
-      <p>Then time jumps: <b>10 years</b>, a second Council, then <b>300 years</b> and one last decision that is yours alone. Every ending is personal.</p>
-      <p class="dim">No timers: the group moves on when everyone is ready. Click to close.</p>`;
+      <p><b>2240. Thirteen living ships wait at the edge of human space.</b> You are one of five delegates aboard the council ship Elysium. Together you decide how humanity answers, then live with that answer for three hundred years.</p>
+      <p><b>Walk the ship</b> with WASD or the arrow keys (or click). <b>E</b> talks and uses things. Talk to the strange crew: Zib the electric frog, Fluffy the six-winged horse, Motherboard, the Mushroom Librarian, the Sad Little Planet, the Space Barber. Help them, find what is hidden, and you earn <b>Power Points</b>.</p>
+      <p><b>Your hidden gift</b> wakes the first time you explore. Options marked with your gift's sign are yours alone.</p>
+      <p><b>Two councils.</b> Each delegate picks an option and commits Power Points. The side with the most points wins; ties go to the most delegates, then to the most points earned, then to the Charter. Committed points are spent. Nobody sees a vote until every vote is in.</p>
+      <p><b>Talk.</b> Press <b>T</b> to speak to everyone aboard. Constructive talk earns a little; spam and insults cost you. Secret alliances are made in your notes (Tab).</p>
+      <p><b>2550.</b> The last decision is yours alone, and so is your ending. No timers: the story moves on when everyone present is ready, and a delegate who drops out can rejoin.</p>
+      <p class="dim">Click anywhere to close.</p>`;
+    p.classList.add('no-advance');
     p.onclick = () => p.remove();
     this.stage.overlay.appendChild(p);
   }
 }
 
+function escape(s: string) { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }

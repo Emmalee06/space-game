@@ -1,0 +1,86 @@
+{
+ "id": "concourse",
+ "w": 1040,
+ "h": 270,
+ "layers": [
+  {
+   "id": "sky",
+   "src": "sky.png",
+   "parallax": 0.15
+  },
+  {
+   "id": "room",
+   "src": "room.png",
+   "parallax": 1
+  },
+  {
+   "id": "light",
+   "src": "light.png",
+   "parallax": 1,
+   "blend": "lighter"
+  },
+  {
+   "id": "fore",
+   "src": "fore.png",
+   "parallax": 1.25
+  }
+ ],
+ "lights": [
+  {
+   "x": 180,
+   "y": 84,
+   "r": 120,
+   "color": "#f6b468",
+   "flicker": 0.06
+  },
+  {
+   "x": 390,
+   "y": 95,
+   "r": 120,
+   "color": "#f6b468",
+   "flicker": 0.06
+  },
+  {
+   "x": 650,
+   "y": 91,
+   "r": 120,
+   "color": "#ff7cc8",
+   "flicker": 0.06
+  },
+  {
+   "x": 780,
+   "y": 85,
+   "r": 120,
+   "color": "#f6b468",
+   "flicker": 0.06
+  },
+  {
+   "x": 960,
+   "y": 81,
+   "r": 120,
+   "color": "#f6b468",
+   "flicker": 0.06
+  },
+  {
+   "x": 460,
+   "y": 124,
+   "r": 70,
+   "color": "#55dcc6",
+   "flicker": 0.03
+  },
+  {
+   "x": 580,
+   "y": 124,
+   "r": 70,
+   "color": "#55dcc6",
+   "flicker": 0.03
+  },
+  {
+   "x": 300,
+   "y": 158,
+   "r": 60,
+   "color": "#55dcc6",
+   "flicker": 0.02
+  }
+ ]
+}

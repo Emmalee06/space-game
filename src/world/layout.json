@@ -1,0 +1,85 @@
+{
+  "_doc": "The ship as a place. Coordinates are native pixels (480x270 screen). Shared by the art pipeline (art/rooms.py) and the game (src/world). Feet walk between floor[0] (back) and floor[1] (front).",
+  "floor": [204, 242],
+  "areas": {
+    "bridge": {
+      "name": "The Bridge", "deck": "DECK 1", "w": 640,
+      "doors": [{ "id": "hall", "x": 632, "to": "concourse", "toDoor": "aft", "kind": "edge", "label": "Concourse" }],
+      "spots": [
+        { "id": "log", "x": 128, "label": "Captain's log", "verb": "Read" },
+        { "id": "helm", "x": 292, "label": "Helm", "verb": "Check" },
+        { "id": "comms", "x": 470, "label": "Comms array", "verb": "Listen in" }
+      ]
+    },
+    "concourse": {
+      "name": "The Grand Concourse", "deck": "DECK 1", "w": 1040,
+      "doors": [
+        { "id": "aft", "x": 8, "to": "bridge", "toDoor": "hall", "kind": "edge", "label": "Bridge" },
+        { "id": "council", "x": 520, "to": "council", "toDoor": "main", "kind": "grand", "label": "Council Chamber" },
+        { "id": "lift", "x": 846, "to": "lower", "toDoor": "lift", "kind": "lift", "label": "Lift to Deck 2" },
+        { "id": "fore", "x": 1032, "to": "observatory", "toDoor": "hall", "kind": "edge", "label": "Observation Deck" }
+      ],
+      "spots": [
+        { "id": "plaque", "x": 110, "label": "Dedication plaque", "verb": "Read" },
+        { "id": "archive", "x": 300, "label": "Council archive", "verb": "Search" },
+        { "id": "notices", "x": 690, "label": "Notice board", "verb": "Read" }
+      ]
+    },
+    "council": {
+      "name": "Council Chamber", "deck": "DECK 1", "w": 720,
+      "doors": [{ "id": "main", "x": 640, "to": "concourse", "toDoor": "council", "kind": "grand", "label": "Concourse" }],
+      "spots": [
+        { "id": "rose", "x": 150, "label": "Rose window", "verb": "Look up" },
+        { "id": "seat", "x": 360, "label": "Your seat", "verb": "Take your seat" }
+      ]
+    },
+    "observatory": {
+      "name": "Observation Deck", "deck": "DECK 1", "w": 640,
+      "doors": [{ "id": "hall", "x": 8, "to": "concourse", "toDoor": "fore", "kind": "edge", "label": "Concourse" }],
+      "spots": [
+        { "id": "bench", "x": 230, "label": "Bench", "verb": "Sit a while" },
+        { "id": "telescope", "x": 448, "label": "Telescope", "verb": "Look through" }
+      ]
+    },
+    "lower": {
+      "name": "The Crew Ring", "deck": "DECK 2", "w": 960,
+      "doors": [
+        { "id": "aft", "x": 8, "to": "engineering", "toDoor": "hall", "kind": "edge", "label": "Engineering" },
+        { "id": "lift", "x": 250, "to": "concourse", "toDoor": "lift", "kind": "lift", "label": "Lift to Deck 1" },
+        { "id": "quarters", "x": 470, "to": "quarters", "toDoor": "main", "kind": "door", "label": "Crew Quarters" },
+        { "id": "garden", "x": 760, "to": "garden", "toDoor": "main", "kind": "door", "label": "Garden" }
+      ],
+      "spots": [
+        { "id": "mural", "x": 612, "label": "Mural", "verb": "Look" },
+        { "id": "hatch", "x": 900, "label": "Shuttle bay hatch", "verb": "Inspect" }
+      ]
+    },
+    "quarters": {
+      "name": "Crew Quarters", "deck": "DECK 2", "w": 600,
+      "doors": [{ "id": "main", "x": 84, "to": "lower", "toDoor": "quarters", "kind": "door", "label": "Crew Ring" }],
+      "spots": [
+        { "id": "bunk", "x": 232, "label": "Your bunk", "verb": "Rest" },
+        { "id": "mess", "x": 384, "label": "Mess table", "verb": "Sit" },
+        { "id": "letters", "x": 530, "label": "Message terminal", "verb": "Read messages" }
+      ]
+    },
+    "engineering": {
+      "name": "Engineering", "deck": "DECK 2", "w": 760,
+      "doors": [{ "id": "hall", "x": 752, "to": "lower", "toDoor": "aft", "kind": "edge", "label": "Crew Ring" }],
+      "spots": [
+        { "id": "desk", "x": 120, "label": "Workbench", "verb": "Look" },
+        { "id": "reactor", "x": 320, "label": "Reactor core", "verb": "Check" },
+        { "id": "relay", "x": 560, "label": "Council relay", "verb": "Open the panel" }
+      ]
+    },
+    "garden": {
+      "name": "The Garden", "deck": "DECK 2", "w": 640,
+      "doors": [{ "id": "main", "x": 566, "to": "lower", "toDoor": "garden", "kind": "door", "label": "Crew Ring" }],
+      "spots": [
+        { "id": "seedlings", "x": 104, "label": "Seed trays", "verb": "Look" },
+        { "id": "window", "x": 250, "label": "Round window", "verb": "Look out" },
+        { "id": "pond", "x": 410, "label": "Still pool", "verb": "Look" }
+      ]
+    }
+  }
+}

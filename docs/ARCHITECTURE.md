@@ -5,38 +5,37 @@
 | Layer | Folder | Rule |
 | --- | --- | --- |
 | Rules | `src/game` | Pure TypeScript, deterministic (seeded RNG stored in state), JSON-serializable. No DOM. Runs on the host, and in tests. |
-| Network | `src/net` | Moves lobby/state/actions/chat/positions between players. Knows nothing about rendering. |
-| Art | `src/art` | Procedural pixel art drawn into a 480×270 canvas. Reads state, never writes it. |
-| Engine | `src/engine` | Stage (frame + viewport + transitions + post effects), pixel primitives, audio, tweens. |
-| UI | `src/ui` | The console HUD and per-phase presentation. Sends actions, renders state. |
+| Network | `src/net` | Moves lobby, state, actions, chat and player positions between players. Knows nothing about rendering. |
+| World | `src/world` | The walkable ship, the cast and the council chamber, drawn from the exported pixel art in `public/assets`. |
+| Art | `src/art` | Cinematic scenes for the story: the arrival at the border, the cities, the frontier (`ink/contact.ts`), each with a mode per beat of the tree. |
+| Engine | `src/engine` | Stage (480×270 canvas scaled up, transitions), pixel primitives, audio, tweens. |
+| UI | `src/ui` | Title, lobby, dialogue box and choices, and the story loop (`gameView.ts`). Sends actions, renders state. |
+| Art pipeline | `art/` | Python scripts that paint the rooms, sprites and title and write PNG + JSON + layered `.ase`. Not part of the build. |
 
 ## The game loop (`src/game/game.ts`)
 
 ```
-lobby → intro → explore(1) → council(1) → verdict(1) → explore(2) → council(2) → verdict(2) → final → ending
+lobby → intro → explore(1) → council(1) → consequence(1) → explore(2) … consequence(4) → epilogue
 ```
 
-- **No timers.** `advance()` moves on only when every present player is in `ready` (finished the briefing, Ready for Council, voted, decided). Players who have been offline longer than the grace period are marked `absent` and not waited for; they are waited for again as soon as they come back.
-- **Only humans are seated.** `createGame()` takes the players in the lobby; there is no AI.
-- `act(state, player, action, now)` applies an action: `ready`, `interact`, `room`, `lean`, `vote`, `final`, `steal`, `ally`. `chat()` moderates and scores a message.
-- **Interactions** (`world.ts`) are data: requirements (`char`, `item`, `flag`, `world`, `present`…), rewards, items, flags, world changes, journal lines. The host validates them with `interactionProblem()`, so a client can't award itself points.
-- **NPC dialogue** is a small tree per NPC and per era (`NPCS`). Options can require a delegate (gift options), an item or a flag, and can perform an interaction.
-- **Councils** (`story.ts`): `tally()` sums committed points; ties go to headcount, then the most influential delegate, then the Charter. `resolveCouncil()` also pays out alliances and sets `branch` / `second`.
-- **Finals and endings:** each player's final decision pushes toward one of two collective outcomes (weighted by remaining PP and allies). `endingFor()` builds a personal ending from the branch, choice, collective outcome, influence, alliances and what they did aboard. The host freezes everything into `state.result` at the end, because it depends on secrets clients never see.
+- `act(state, playerId, action, now)` applies one player's action: `ready`, `interact` (a hotspot or a line of dialogue: Power Points, items, flags), `room`, `lean`, `vote` (an option and the PP committed), `final` (the personal 2550 decision), `steal` (Nix), `ally` (secret alliances). `chat()` moderates what is said aloud.
+- `tick(state)` advances only when everyone is ready, seated or has voted. **There are no timers anywhere.**
+- There are no AI seats: only the people in the room play. Absent players are waited for, then skipped until they rejoin.
+- **The story** (`story.ts`) is the decision tree: one entry per decision node (contact → rights | space → final1 | final3 | final4, and deliberately no decision for Outcome 2), the cinematic beats for each time jump and consequence, and every voiced line. `decisionAt(state, step)` says which node the council faces.
+- **Influence** (`game.ts`, `INF`) moves on votes, public stances (chat is parsed by `stanceOf`), pledges, sabotage and vouching. `standings()` adds the hidden parts at the end and picks the winner.
+- **Sealed orders** (`objectives.ts`) are secret goals, sent only on each power's private channel (`privateView`).
 
-## Secrets
+## Presentation (`src/ui/gameView.ts`)
 
-`state.secret` (votes, leans, alliances, offers, final choices, private notices) never leaves the host. `publicView()` strips it; each player receives `privateView()` on their own channel: their notices, allies, offers, their own vote and, for Mimi during Council, the running tally.
+The view watches the room. When the phase changes it cancels the running presentation (a `Token`) and starts the next one, so a slow reader never desyncs: the host's state is always the truth.
 
-## Presentation (`src/ui`)
-
-- `gameView.ts` watches the room. When the phase changes it cancels the running presentation (a `Token`) and starts the next: the intro beats, exploration (movement, hotspots, dialogue, notices → toasts), the Council panel, the vote reveal, time jumps, the final decision, endings.
-- `cinema.ts` plays story beats: each beat names a scene (`europa`, `cityA`, `raceB:dominion`, `future:A1`…) and an optional act that changes what the scene shows.
-- `chatDock.ts` is the always-available chat. It only sends chat.
-- `hud.ts` is the console: you, the delegates and their statuses, the tool buttons, the knob, dialogue.
+- **Explore:** `ShipScene` (`src/world/ship.ts`) draws a room in four parallax layers with y-sorted characters, handles walking, doors and spots. `cast.ts` decides who stands where in each branch and what they say.
+- **Council:** `CouncilShot` (`src/world/councilShot.ts`) draws the chamber in session with every member at the table from several camera angles (wide, over the shoulder, up at the window), and a close-up mode where the speaker stands large in front with the crisis seen through the windows. The dialogue box and choices come from `hud.ts`.
+- **Consequences:** seat-by-seat reveal, pledges kept or broken, then the crisis cinematic from `src/art`, then the ship's mood changes.
 
 ## Adding things
 
-- **A discovery:** add an `Interaction` to `I` in `world.ts` and a `Hotspot` (rect in scene pixels) that triggers it. `npm test` checks every reference resolves.
-- **An NPC:** add an `NpcDef` with nodes per era, a hotspot, a portrait in `art/cast.ts` and an in-room drawer in `art/ship.ts`.
-- **A council or final option:** edit `COUNCILS` / `FINALS` in `story.ts`, then write `PERSONAL` endings for it. Tests check every ending exists and is reachable.
+- **A council or ending:** `COUNCILS`, `FINALS`, `OUTCOMES` and `PERSONAL` in `story.ts`. **A crew member or discovery:** `NPCS`, `INTERACTIONS` and `HOTSPOTS` in `world.ts`, then a place aboard in `world/cast.ts`.
+- **A room:** add it to `src/world/layout.json`, paint it in `art/rooms.py`, and run `python3 rooms.py`.
+- **A character:** add a spec to `CAST` in `art/sprites.py`, run `python3 sprites.py`, and add the id to `ALL_WALKERS` in `src/world/assets.ts`.
+- **An ending:** add it to `ENDINGS` and a rule in `pickEnding`. `npm test` checks the endings stay reachable.

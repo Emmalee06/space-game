@@ -40,4 +40,42 @@ export const R = {
   haze: ['#2a1810', '#5a3418', '#9a6028', '#d0943a', '#f0c070', '#fff0c8'],
 } as const;
 
+/**
+ * The ELYSIUM reference palette (moon-jelly card): Phthalo Blue, Atlantis,
+ * Periwinkle, Verbena and Phlox, with turquoise glow and vibrant pink as the
+ * bioluminescent accents. Every HD scene and character pulls from here, so a
+ * new reference can retune the whole game in one place.
+ */
+export const P = {
+  phthalo: '#0e155e',
+  atlantis: '#206abc',
+  periwinkle: '#7997e6',
+  verbena: '#b37ad4',
+  phlox: '#caa9f3',
+  abyss: '#04061c',
+  night: '#080c34',
+  turq: '#3fe0d0',
+  turqHi: '#b4fff4',
+  cyan: '#5ee8f0',
+  pink: '#ff5fb4',
+  pinkHi: '#ffb4e4',
+  mist: '#e6ddff',
+} as const;
+
+/** Ramps built from the reference palette (dark → light). */
+export const RP = {
+  /** Navy into blue into periwinkle: architecture, hulls, cloth. */
+  deep: ['#03041a', '#060a2a', '#0a0f42', '#0e155e', '#16287e', '#1d48a0', '#206abc', '#4a80d4', '#7997e6', '#a6b6f0', '#d8e0fc'],
+  /** Purples: robes, nebula cloud, shadows on skin. */
+  bloom: ['#0c0626', '#1a0c44', '#2c1464', '#462484', '#6a3aa8', '#8f58c4', '#b37ad4', '#caa9f3', '#ece0ff'],
+  /** Turquoise bioluminescence. */
+  glow: ['#03202e', '#063a4a', '#0c5c6c', '#148a96', '#22b8bc', '#3fe0d0', '#8ff6e8', '#e0fff8'],
+  /** Vibrant pink bioluminescence. */
+  pink: ['#2a0630', '#4e0c52', '#7c1874', '#b02a96', '#e04ab4', '#ff7ad0', '#ffb4e4', '#fff0fa'],
+  /** Haze: the colour distant things fade into. */
+  haze: ['#0e155e', '#2a3c8e', '#4c64b8', '#7997e6', '#a8b4ee', '#caa9f3'],
+  /** Metals in this light: blue-violet steel. */
+  steel: ['#05061a', '#0c0f2e', '#161c48', '#222c62', '#34407e', '#4c5a9c', '#6c7cbc', '#98a6dc', '#cad2f6'],
+} as const;
+
 export type Ramp = readonly string[];

@@ -1,20 +1,20 @@
 import './styles.css';
 import { Stage } from './engine/stage';
+import { App } from './ui/app';
 
 const stage = new Stage(document.getElementById('app')!);
 const q = new URLSearchParams(location.search);
 
 async function boot() {
-  // Dev tools: ?gallery shows every portrait, ?scene=<id> previews one scene.
-  if (q.has('gallery') || q.get('scene')) {
+  // Dev previews: ?scene=<id> shows one scene, ?ship=<area> walks a room with the cast in it.
+  if (q.get('scene') || q.get('ship')) {
     const dev = await import('./dev/gallery');
-    if (q.has('gallery')) dev.gallery(stage);
+    if (q.get('ship')) dev.previewShip(stage, q.get('ship')!, Number(q.get('x') ?? 300));
     else dev.previewScene(stage, q.get('scene')!);
     return;
   }
-  const { App } = await import('./ui/app');
   const app = new App(stage);
   app.title();
-  (window as unknown as { elysium: unknown }).elysium = app;
+  (window as unknown as { elysium: App }).elysium = app;
 }
 void boot();

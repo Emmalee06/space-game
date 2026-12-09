@@ -1,8 +1,8 @@
 {
   "name": "elysium-space-sovereignty",
   "private": true,
-  "version": "0.4.0",
-  "description": "ELYSIUM: a dark, story-driven multiplayer pixel-art game. Explore the council ship, earn Power Points, vote on the future of a civilization.",
+  "version": "0.3.0",
+  "description": "ELYSIUM: a story-driven, online multiplayer pixel-art RPG about a shared sky. Walk the ark, talk, lobby, vote. Four crises, a thousand years.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "relay:local": "node scripts/local-relay.cjs",
-    "test:mp": "node scripts/mp-test.cjs"
+    "test:mp": "node scripts/mp-test.cjs multi",
+    "test:play": "node scripts/mp-test.cjs solo"
   },
   "devDependencies": {
     "aedes": "^0.51.3",

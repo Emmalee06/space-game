@@ -4,3 +4,4 @@ dist
 .DS_Store
 *.log
 test-results
+__pycache__/

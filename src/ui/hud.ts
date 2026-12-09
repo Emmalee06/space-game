@@ -1,76 +1,55 @@
-import { SIGILS } from '../art/cast';
-import { portrait } from '../art/characters';
-import { LAYOUT, paintFrame, type Box } from '../art/frame';
+import { accentOf, portraitOf } from '../art/ink/people';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
-import { CHARACTERS, SPEAKER_NAMES } from '../game/characters';
-import { era, statusOf } from '../game/game';
-import type { CharId, GameState, Speaker } from '../game/types';
-import { DISCOVERY_POOL, variantOf } from '../game/world';
-import type { Room } from '../net/room';
-import { Token, canvasCopy, el, typewrite, waitInput } from './dom';
+import { SPEAKER_NAMES } from '../game/characters';
+import type { Speaker } from '../game/types';
 
-const place = (e: HTMLElement, b: Box) => {
-  e.style.left = `calc(var(--u) * ${b.x})`; e.style.top = `calc(var(--u) * ${b.y})`;
-  e.style.width = `calc(var(--u) * ${b.w})`; e.style.height = `calc(var(--u) * ${b.h})`;
-  return e;
+export interface Line { who: Speaker; text: string }
+import { Token, canvasCopy, el, sleep, typewrite, waitInput } from './dom';
+
+const VOICE: Record<string, { pitch: number; speed: number }> = {
+  kite: { pitch: 1.6, speed: 24 }, oru: { pitch: 0.55, speed: 36 }, halloran: { pitch: 0.8, speed: 26 },
+  quill: { pitch: 1.15, speed: 22 }, lumen: { pitch: 0.4, speed: 40 }, varga: { pitch: 1, speed: 24 }, sela: { pitch: 2, speed: 40 },
+  ilse: { pitch: 0.9, speed: 26 }, tamsin: { pitch: 1.3, speed: 22 }, nim: { pitch: 1.8, speed: 26 },
+  bram: { pitch: 0.7, speed: 24 }, dov: { pitch: 1.05, speed: 24 }, pell: { pitch: 0.95, speed: 26 },
+  juno: { pitch: 1.15, speed: 22 }, mimi: { pitch: 1.05, speed: 20 }, nix: { pitch: 0.95, speed: 22 }, vera: { pitch: 1.3, speed: 30 }, luna: { pitch: 1.1, speed: 22 },
+  ely: { pitch: 1.6, speed: 24 }, kettle: { pitch: 0.75, speed: 26 }, zib: { pitch: 2.1, speed: 18 }, fluffy: { pitch: 1.7, speed: 26 }, motherboard: { pitch: 0.5, speed: 30 },
+  librarian: { pitch: 0.45, speed: 38 }, planet: { pitch: 1.9, speed: 34 }, planetglad: { pitch: 2.1, speed: 24 }, barber: { pitch: 1.0, speed: 18 },
+  goose: { pitch: 0.6, speed: 22 }, pip: { pitch: 2.2, speed: 20 }, vess: { pitch: 0.4, speed: 40 },
 };
 
-const VOICE: Partial<Record<Speaker, { pitch: number; speed: number }>> = {
-  ely: { pitch: 1.6, speed: 24 }, kettle: { pitch: 1.5, speed: 20 }, zib: { pitch: 2.1, speed: 16 }, fluffy: { pitch: 1.2, speed: 26 },
-  motherboard: { pitch: 0.7, speed: 18 }, librarian: { pitch: 0.4, speed: 44 }, planet: { pitch: 1.8, speed: 34 }, planetglad: { pitch: 2, speed: 20 },
-  barber: { pitch: 1.3, speed: 18 }, goose: { pitch: 0.9, speed: 20 }, pip: { pitch: 2.3, speed: 36 }, vess: { pitch: 1.7, speed: 34 }, sela: { pitch: 2, speed: 40 },
-  juno: { pitch: 1.1, speed: 22 }, mimi: { pitch: 1.25, speed: 18 }, nix: { pitch: 0.95, speed: 22 }, vera: { pitch: 0.85, speed: 32 }, luna: { pitch: 1.15, speed: 22 },
-};
-
-export interface ButtonDef { label: string; sub?: string; enabled?: boolean; active?: boolean; badge?: boolean; onClick?: () => void }
-
-/** Status words, shortened for the side panel. */
-const SHORT: Record<string, string> = { 'READY FOR COUNCIL': 'READY', 'VOTING COMPLETED': 'VOTED', 'DECISION MADE': 'DECIDED' };
+/** Anyone who can talk: an envoy (by speaker id) or a crew member (name + accent colour). */
+export interface Talker { name: string; accent: string; pitch?: number; speed?: number }
 
 /**
- * The console: everything around the viewport. Left = you and the other
- * delegates (with their status); right = tool buttons + the big knob;
- * bottom = the console screen where dialogue and narration live.
+ * The HUD over the full-screen scene: one dialogue box at the lower centre
+ * (lines, captions and decisions all happen in it), a pill button for
+ * "continue"-style actions, and a row of system buttons at the top right.
  */
 export class Hud {
   readonly root: HTMLElement;
-  readonly console: HTMLElement;
-  private emblem = el('div', 'scr scr-emblem');
-  private stats = el('div', 'scr scr-stats');
-  private powers = el('div', 'scr scr-powers');
-  private roomBox = el('div', 'scr scr-room');
-  private btns: HTMLButtonElement[] = [];
-  private btnDefs: (ButtonDef | null)[] = [];
+  readonly console = el('div', 'scr console');
   private knob = el('button', 'knob no-advance');
   private knobLabel = el('div', 'knob-label');
   private sys = el('div', 'scr scr-sys');
   private muteBtn = el('button', 'sys-btn no-advance');
   menuBtn = el('button', 'sys-btn no-advance', 'MENU');
+  private fsBtn = el('button', 'sys-btn no-advance', '⛶ FULLSCREEN');
+  /** Called as a line starts (talking), finishes typing (not talking), and ends (null). */
+  onSpeak: ((line: Line | null, talking: boolean) => void) | null = null;
   helpBtn = el('button', 'sys-btn no-advance', 'HOW TO PLAY');
   onKnob: (() => void) | null = null;
-  onPlayer: ((id: string) => void) | null = null;
-  private lastPP: number | null = null;
 
   constructor(private stage: Stage) {
-    paintFrame(stage.frame);
     this.root = stage.hud;
-    this.console = place(el('div', 'scr console'), LAYOUT.console);
-    place(this.emblem, LAYOUT.emblem); place(this.stats, LAYOUT.stats); place(this.powers, LAYOUT.powers); place(this.roomBox, LAYOUT.room); place(this.sys, LAYOUT.sys);
-    LAYOUT.buttons.forEach((b, i) => {
-      const btn = place(el('button', 'order-btn no-advance'), b) as HTMLButtonElement;
-      btn.addEventListener('click', () => { const d = this.btnDefs[i]; if (d && d.enabled !== false && d.onClick) { audio.sfx('select'); d.onClick(); } });
-      this.btns.push(btn);
-    });
-    place(this.knob, { ...LAYOUT.knob, y: LAYOUT.knob.y - 2 });
     this.knob.appendChild(this.knobLabel);
     this.knob.addEventListener('click', () => { if (!this.knob.disabled) { audio.sfx('confirm'); this.onKnob?.(); } });
     this.muteBtn.addEventListener('click', () => { audio.unlock(); audio.setMuted(!audio.muted); this.syncMute(); });
-    this.sys.append(this.muteBtn, this.helpBtn, this.menuBtn);
-    this.root.append(this.emblem, this.stats, this.powers, this.roomBox, this.sys, this.knob, this.console, ...this.btns);
+    this.fsBtn.addEventListener('click', () => stage.toggleFullscreen());
+    this.sys.append(this.muteBtn, this.fsBtn, this.helpBtn, this.menuBtn);
+    this.root.append(this.sys, this.knob, this.console);
     this.syncMute();
     this.setKnob(null);
-    this.setButtons([]);
   }
 
   syncMute() { this.muteBtn.textContent = audio.muted ? '♪ SOUND OFF' : '♪ SOUND ON'; }
@@ -81,157 +60,155 @@ export class Hud {
     this.knob.classList.toggle('glow', glow && !!label);
   }
 
-  /** The six buttons on the right. */
-  setButtons(defs: (ButtonDef | null)[]) {
-    this.btnDefs = defs;
-    this.btns.forEach((b, i) => {
-      const d = defs[i];
-      b.disabled = !d || d.enabled === false;
-      b.classList.toggle('active', !!d?.active);
-      b.classList.toggle('badge', !!d?.badge);
-      b.innerHTML = d ? `<span>${d.label}</span>${d.sub ? `<small>${d.sub}</small>` : ''}` : '';
-    });
-  }
-
-  /** Refresh the side panels. */
-  update(s: GameState | null, room: Room | null, me: CharId | null) {
-    // Emblem: who you are
-    this.emblem.replaceChildren();
-    if (me) {
-      const d = CHARACTERS[me];
-      this.emblem.append(canvasCopy(SIGILS[me], 'emb-big'), el('div', 'emb-name', d.name), el('div', 'emb-sub', d.title.toUpperCase()));
-      this.emblem.style.setProperty('--fc', d.color);
-    } else this.emblem.append(el('div', 'emb-name', 'ELYSIUM'), el('div', 'emb-sub', 'THE COUNCIL SHIP'));
-    // Stats
-    this.stats.replaceChildren();
-    const p = s?.players.find((x) => x.id === room?.id);
-    if (s && p) {
-      const year = s.phase.kind === 'final' || s.phase.kind === 'ending' ? 2550 : era(s) === 2 ? 2250 : 2240;
-      const v = variantOf(s);
-      const found = p.done.filter((id) => !id.startsWith('gift')).length;
-      const pp = el('div', 'pp-big', `${p.pp}`);
-      if (this.lastPP !== null && p.pp !== this.lastPP) pp.classList.add(p.pp > this.lastPP ? 'up' : 'down');
-      this.lastPP = p.pp;
-      this.stats.append(el('div', 'stat-k', 'POWER POINTS'), pp,
-        row('INFLUENCE', String(p.earned)), row('YEAR', String(year)), row('FOUND', `${found}`),
-        el('div', 'stat-k small', `${DISCOVERY_POOL(v)} SECRETS ABOARD`));
-    } else if (room) this.stats.append(el('div', 'stat-k', 'STATUS'), el('div', 'stat-v small', room.state ? 'IN GAME' : 'LOBBY'));
-    // Delegates: only the humans who are actually here
-    this.powers.replaceChildren(el('div', 'stat-k', 'DELEGATES'));
-    const rows = s ? s.players.map((x) => ({ id: x.id, name: x.name, char: x.char as CharId | null, pp: x.pp as number | null }))
-      : (room?.lobby.players ?? []).map((x) => ({ id: x.id, name: x.name, char: x.char, pp: null }));
-    for (const r of rows) {
-      const isMe = r.id === room?.id;
-      const online = room ? (room.transport.label === 'offline' || room.online(r.id) || isMe) : true;
-      const status = s ? (online ? statusOf(s, r.id) : 'OFFLINE') : (r.char ? 'PICKED' : 'CHOOSING');
-      const b = el('button', `power no-advance${isMe ? ' me' : ''}${online ? '' : ' offline'}`);
-      b.style.setProperty('--fc', r.char ? CHARACTERS[r.char].color : '#9a8ec0');
-      if (r.char) b.append(canvasCopy(SIGILS[r.char], 'emb-sm'));
-      b.append(el('span', 'pw-name', escapeHtml(r.name.slice(0, 12))), el('span', `pw-tag st-${status.split(' ')[0].toLowerCase()}`, SHORT[status] ?? status));
-      if (r.pp !== null) b.append(el('span', 'pw-pp', `${r.pp}`));
-      b.title = `${r.name}${r.char ? ' · ' + CHARACTERS[r.char].name : ''} · ${status}`;
-      b.addEventListener('click', () => { if (!isMe) this.onPlayer?.(r.id); });
-      this.powers.appendChild(b);
-    }
-    // Room
-    this.roomBox.replaceChildren();
-    if (room) {
-      const solo = room.transport.label === 'offline';
-      this.roomBox.append(el('div', 'stat-k', solo ? 'MODE' : 'ROOM'), el('div', 'room-code', solo ? 'SOLO' : room.code),
-        el('div', 'stat-k small', solo ? 'just you' : `${(s?.players.length ?? room.lobby.players.length)}/5 · ${room.isHost ? 'HOST' : 'GUEST'}`));
-      if (room.hostLost) this.roomBox.append(el('div', 'stat-k small red', 'HOST LOST…'));
-    } else this.roomBox.append(el('div', 'stat-k', 'ELYSIUM'), el('div', 'room-code', 'v0.4'));
-  }
+  /** True while the dialogue box holds something the player is reading or answering. */
+  get busy() { return this.console.childElementCount > 0 && !this.console.querySelector('.note'); }
 
   // ---- Console --------------------------------------------------------------
 
   clearConsole() { this.console.replaceChildren(); }
 
-  /** A line of dialogue with an animated portrait. auto: ms before auto-advance. */
-  async say(who: Speaker, text: string, tok: Token, auto?: number) {
+  /**
+   * A line of dialogue. The text types out (a click completes it), then waits
+   * for the player: it never advances on its own. In cinema mode the speaker
+   * is shown in the scene (via onSpeak) and the box sits at the lower centre.
+   */
+  async say(line: Line, tok: Token) {
     if (tok.dead) return;
-    const v = VOICE[who] ?? { pitch: 1.4, speed: 24 };
+    const v = VOICE[line.who] ?? VOICE.kite;
     const box = el('div', 'line');
-    const frames = [portrait(who), portrait(who, { talk: true }), portrait(who, { blink: true })];
+    box.style.setProperty('--acc', accentOf(line.who));
+    const frames = [portraitOf(line.who), portraitOf(line.who, { talk: true }), portraitOf(line.who, { blink: true })];
     const cv = canvasCopy(frames[0], 'line-portrait');
     const g = cv.getContext('2d')!;
     let talking = true, f = 0;
     const anim = setInterval(() => { f++; g.clearRect(0, 0, 64, 64); g.drawImage(talking ? frames[f % 2] : f % 24 === 0 ? frames[2] : frames[0], 0, 0); }, 130);
     const body = el('div', 'line-body');
-    const name = el('div', `line-name`, SPEAKER_NAMES[who]);
-    name.style.color = (CHARACTERS as Record<string, { color: string }>)[who]?.color ?? '';
+    const name = el('div', `line-name who-${line.who}`, SPEAKER_NAMES[line.who]);
     const txt = el('div', 'line-text');
-    const more = el('div', 'more', '▼');
+    const more = el('div', 'more', 'CONTINUE ▸');
     body.append(name, txt);
     box.append(cv, body, more);
     this.console.replaceChildren(box);
-    const tw = typewrite(txt, text, v.speed, v.pitch);
+    this.onSpeak?.(line, true);
+    const tw = typewrite(txt, line.text, v.speed, v.pitch);
     await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
     await tw.done;
     talking = false;
+    this.onSpeak?.(line, false);
     more.classList.add('show');
-    await waitInput(this.stage.root, auto, tok);
+    await waitInput(this.stage.root, undefined, tok);
     clearInterval(anim);
+    this.onSpeak?.(null, false);
     audio.sfx('tick');
   }
 
-  /** Narration without a portrait. */
-  async caption(text: string, tok: Token, hold = 4200) {
+  /** A line from anyone aboard (crew, envoys met in the halls). Waits for the player. */
+  async talk(who: Talker, text: string, tok: Token) {
+    if (tok.dead) return;
+    const box = el('div', 'line');
+    box.style.setProperty('--acc', who.accent);
+    const body = el('div', 'line-body');
+    const txt = el('div', 'line-text');
+    const more = el('div', 'more', 'CONTINUE ▸');
+    body.append(el('div', 'line-name', who.name.toUpperCase()), txt);
+    box.append(body, more);
+    this.console.replaceChildren(box);
+    const tw = typewrite(txt, text, who.speed ?? 24, who.pitch ?? 1);
+    await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
+    await tw.done;
+    more.classList.add('show');
+    await waitInput(this.stage.root, undefined, tok);
+    audio.sfx('tick');
+  }
+
+  /** Narration without a speaker (cutscenes). Waits for the player. */
+  async caption(text: string, tok: Token) {
     if (tok.dead) return;
     const box = el('div', 'caption');
     const txt = el('div', 'caption-text');
-    box.appendChild(txt);
+    const more = el('div', 'more', 'CONTINUE ▸');
+    box.append(txt, more);
     this.console.replaceChildren(box);
-    const tw = typewrite(txt, text, 28, 0.7);
+    const tw = typewrite(txt, text, 30, 0.7);
     await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
     await tw.done;
-    await waitInput(this.stage.root, hold, tok);
+    more.classList.add('show');
+    await waitInput(this.stage.root, undefined, tok);
   }
 
-  /** Dialogue options. Keyboard: arrows + Enter, or 1–9. Never fires while typing in chat. */
-  choose(prompt: string, options: { id: string; label: string; cls?: string }[], tok: Token, who?: Speaker): Promise<string | null> {
+  /**
+   * The decision: the dialogue box becomes the choices, in place. Short
+   * options, no spoilers, and no clock: it waits for as long as you think.
+   * With `typed`, the box also has a text field: what you type and send with
+   * Enter is read and matched to an option, and counts exactly like a click.
+   */
+  choose(prompt: string, options: { id: string; label: string; desc?: string }[], tok: Token, typed?: { placeholder: string; match: (text: string) => string | null; miss: string }): Promise<string | null> {
     return new Promise((resolve) => {
-      const box = el('div', `choices no-advance${who ? ' with-portrait' : ''}`);
-      if (who) box.appendChild(canvasCopy(portrait(who), 'choice-portrait'));
-      const col = el('div', 'choices-col');
+      const box = el('div', 'choices no-advance');
       const head = el('div', 'choices-head');
       head.append(el('div', 'choices-prompt', prompt));
       const list = el('div', 'choices-list');
       let sel = 0, finished = false;
       const btns = options.map((o, i) => {
-        const b = el('button', `choice ${o.cls ?? ''}`, `<span class="dia"></span><span class="num">${i + 1}</span><span>${o.label}</span>`);
+        const b = el('button', 'choice', `<span class="dia"></span><span class="num">${i + 1}</span><span>${o.label}${o.desc ? `<small class="choice-desc">${o.desc}</small>` : ''}</span>`);
         b.addEventListener('pointerenter', () => { if (sel !== i) { sel = i; audio.sfx('select'); paint(); } });
         b.addEventListener('click', () => pick(i));
         list.appendChild(b);
         return b;
       });
       const paint = () => btns.forEach((b, i) => b.classList.toggle('sel', i === sel));
-      const iv = window.setInterval(() => { if (tok.dead) finish(null); }, 150);
+      const iv = window.setInterval(() => { if (tok.dead) finish(null); }, 200);
       const key = (e: KeyboardEvent) => {
-        if (isTyping(e)) return;
-        if (e.code === 'ArrowDown' || e.code === 'ArrowRight') { sel = (sel + 1) % options.length; audio.sfx('select'); paint(); }
-        else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') { sel = (sel + options.length - 1) % options.length; audio.sfx('select'); paint(); }
+        if (e.target instanceof HTMLInputElement) return;
+        if (e.code === 'ArrowDown' || e.code === 'ArrowRight' || e.code === 'KeyS') { sel = (sel + 1) % options.length; audio.sfx('select'); paint(); }
+        else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft' || e.code === 'KeyW') { sel = (sel + options.length - 1) % options.length; audio.sfx('select'); paint(); }
         else if (/^Digit[1-9]$/.test(e.code)) { const n = +e.code.slice(5) - 1; if (n < options.length) pick(n); }
-        else if (e.code === 'Enter' || e.code === 'Space') pick(sel);
-        else if (e.code === 'Escape') { const bye = options.findIndex((o) => o.id === 'bye'); if (bye >= 0) pick(bye); }
+        else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE') pick(sel);
         else return;
         e.preventDefault();
+        e.stopPropagation();
       };
       const finish = (id: string | null) => {
         if (finished) return;
         finished = true;
         clearInterval(iv);
-        window.removeEventListener('keydown', key);
+        window.removeEventListener('keydown', key, true);
         resolve(id);
       };
       const pick = (i: number) => {
+        if (finished) return;
         audio.sfx('confirm');
         btns[i].classList.add('picked');
-        setTimeout(() => finish(options[i].id), 200);
+        setTimeout(() => finish(options[i].id), 220);
       };
-      setTimeout(() => window.addEventListener('keydown', key), 200);
-      col.append(head, list);
-      box.appendChild(col);
+      setTimeout(() => window.addEventListener('keydown', key, true), 250);
+      box.append(head, list);
+      if (typed) {
+        const row = el('div', 'choice-typed no-advance');
+        const input = el('input', 'choice-input') as HTMLInputElement;
+        input.type = 'text';
+        input.maxLength = 160;
+        input.placeholder = typed.placeholder;
+        input.setAttribute('aria-label', 'Type your answer');
+        const send = el('button', 'choice-send', 'ANSWER ⏎');
+        const hint = el('div', 'choice-hint dim');
+        const submit = () => {
+          if (finished) return;
+          const id = typed.match(input.value);
+          const i = options.findIndex((o) => o.id === id);
+          if (i < 0) { hint.textContent = input.value.trim() ? typed.miss : 'Type an answer first.'; audio.sfx('select'); input.focus(); return; }
+          input.disabled = true;
+          sel = i; paint();
+          pick(i);
+        };
+        input.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') { e.preventDefault(); submit(); }
+        });
+        send.addEventListener('click', submit);
+        row.append(input, send);
+        box.append(row, hint);
+      }
       this.console.replaceChildren(box);
       paint();
     });
@@ -243,15 +220,10 @@ export class Hud {
   }
 }
 
-export const isTyping = (e: Event) => {
-  const t = e.target as HTMLElement | null;
-  return !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t.isContentEditable);
-};
-
-function row(k: string, v: string) {
-  const r = el('div', 'stat-row');
-  r.append(el('span', 'stat-k', k), el('span', 'stat-v', v));
-  return r;
+/** An envoy or KITE as a Talker, with their voice. */
+export function envoyTalker(sp: Speaker): Talker {
+  const v = VOICE[sp] ?? VOICE.kite;
+  return { name: SPEAKER_NAMES[sp], accent: accentOf(sp), pitch: v.pitch, speed: v.speed };
 }
 
-export function escapeHtml(s: string) { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!)); }
+export { sleep };

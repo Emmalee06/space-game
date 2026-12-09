@@ -1,19 +1,25 @@
 # Roadmap
 
-## v0.4: the Council ship ✅
-- [x] Story rebuilt around the mind map: Arrival (2240) → New Neighbours / Space Race (2250) → four 2550 futures
-- [x] Exploration of the ELYSIUM: seven rooms that change per timeline, hotspots, secrets, puzzles, a hidden crawlspace
-- [x] Ten unusual NPCs with dialogue trees per era; some remember what you did
-- [x] Five delegates with hidden gifts revealed in play
-- [x] Power Points from exploration, the crew and chat (moderated, rate-limited, persuasion only when it changes a vote)
-- [x] Two PP-weighted Councils with secret votes, a reveal, and fair tiebreaks
-- [x] Individual final decisions, collective outcomes and personal endings
-- [x] Real players only (no bots); no timers; statuses; offline grace and rejoin with no lost progress
-- [x] Free-text chat with whispers and secret alliances
+## v0.5: the ship and the council ✅
+- [x] First-contact story as a decision tree: 2240 → 2250 → 2550, four outcomes, influence and a winner
+- [x] Final decisions for Outcomes 3 (unite | allow expansion) and 4 (negotiate | destroy, survival by influence); Outcome 2 ends with no option
+- [x] No strategy layer, no map, no resources, no timers
+- [x] Walkable ship in layered pixel art (eight rooms on two decks), crew and envoys with directional walk and idle animations
+- [x] Council chamber as a scene: every member at the table, several camera angles, visual-novel dialogue box, choices in place
+- [x] Online: see each other aboard, talk and whisper, pledges kept or broken, sealed orders, relay tampering and comms intercepts
+- [x] Art pipeline: PNG + Aseprite-style JSON + layered `.ase` sources in `art/source`
+- [x] Solo and 3-player end-to-end play-tests
+
+## v0.6: mechanics ✅
+- [x] Five delegates (JUNO, MIMI, NIX, VERA, LUNA) with hidden gifts
+- [x] Power Points from exploration, the crew and moderated chat; two PP-weighted councils with fair tiebreaks
+- [x] The crew: Zib, Fluffy, Motherboard, the Mushroom Librarian, the Sad Little Planet, the Space Barber
+- [x] No AI seats, no timers, statuses, rejoin; personal 2550 decisions and endings
 
 ## Next
-- [ ] Host migration
-- [ ] Our own relay; private rooms
-- [ ] More discoveries and NPC scenes per era, so replays differ
-- [ ] Accessibility: text speed, reduced motion, colour-blind-safe markers
-- [ ] Mobile layout and touch movement polish
+- [ ] Hand-edit the art in Aseprite/Pixelorama on a machine that has them (see the README)
+- [ ] Door leaves that slide open as sprites; more props to examine in each room
+- [ ] Host migration, so the game survives the host leaving
+- [ ] More voiced lines per branch, so replays differ
+- [ ] Accessibility: text speed, reduced motion
+- [ ] Mobile layout polish

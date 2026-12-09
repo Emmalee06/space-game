@@ -1,53 +1,33 @@
-import { portrait } from '../art/characters';
-import { SIGILS } from '../art/cast';
-import { paintFrame } from '../art/frame';
-import { mireScene, type MireState } from '../art/scenes/mire';
-import { europaScene, futureScene, galaxyScene, launchScene, orbitScene, timeJumpScene } from '../art/scenes/space';
-import { cityScene, raceScene, shipExterior } from '../art/scenes/timeline';
-import { shipScene } from '../art/ship';
+import { arrivalHD, cityHD, frontierHD } from '../art/ink/contact';
+import { exteriorHD, galaxyHD } from '../art/ink/space';
 import type { Stage } from '../engine/stage';
-import type { CharId, RoomId, Speaker, Variant } from '../game/types';
-import { CHAR_IDS } from '../game/types';
+import { ALL_WALKERS } from '../world/assets';
+import { CouncilShot } from '../world/councilShot';
+import { ShipScene } from '../world/ship';
+import { TitleScene } from '../world/title';
 
-/** Dev tools: ?gallery shows every portrait; ?scene=<id>[:arg] previews a scene. */
-export function gallery(stage: Stage) {
-  paintFrame(stage.frame);
-  previewScene(stage, 'room:hall');
-  const row = document.createElement('div');
-  row.style.cssText = 'position:absolute;inset:0;display:flex;flex-wrap:wrap;gap:calc(var(--u)*3);padding:calc(var(--u)*5);align-content:flex-start;background:#07060fee;overflow:auto';
-  const who: Speaker[] = ['juno', 'mimi', 'nix', 'vera', 'luna', 'ely', 'kettle', 'zib', 'fluffy', 'motherboard', 'librarian', 'planet', 'planetglad', 'barber', 'goose', 'pip', 'vess', 'halloran', 'sela'];
-  for (const w of who) {
-    for (const f of [{}, { talk: true }]) {
-      const c = portrait(w, f);
-      c.style.cssText = 'width:calc(var(--u)*48);image-rendering:pixelated';
-      row.appendChild(c);
-    }
-  }
-  for (const c of CHAR_IDS) { const e = SIGILS[c as CharId]; const k = e.cloneNode() as HTMLCanvasElement; k.getContext('2d')!.drawImage(e, 0, 0); k.style.cssText = 'width:calc(var(--u)*20);image-rendering:pixelated'; row.appendChild(k); }
-  stage.overlay.appendChild(row);
+/**
+ * Developer previews (not part of the game):
+ *   ?scene=arrival|city|frontier[:mode]|galaxy|exterior|closeup|title|shot   one scene
+ *   ?ship=<area>[&x=<px>]                                                 walk a room with the whole cast standing in it
+ */
+export function previewScene(stage: Stage, name: string) {
+  const [id, arg] = name.split(':');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const scenes: Record<string, () => any> = {
+    galaxy: galaxyHD, exterior: exteriorHD, title: () => new TitleScene(),
+    arrival: () => { const s = arrivalHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    city: () => { const s = cityHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    frontier: () => { const s = frontierHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    closeup: () => { const s = new CouncilShot(true); s.view = cityHD(); if (arg) s.p.focus = { who: arg as never, mood: 'neutral', talking: false, since: 0 }; return s; },
+    shot: () => { const s = new CouncilShot(); s.me = 'concord'; if (arg) s.shot = arg as CouncilShot['shot']; return s; },
+  };
+  void stage.show((scenes[id] ?? scenes.galaxy)(), 'cut');
 }
 
-export function previewScene(stage: Stage, name: string) {
-  paintFrame(stage.frame);
-  const [id, arg, arg2] = name.split(':');
-  const scenes: Record<string, () => Parameters<Stage['show']>[0]> = {
-    galaxy: galaxyScene,
-    ship: shipExterior,
-    europa: () => { const s = europaScene(); s.p.fleet = 0.5; return s; },
-    orbit: () => { const s = orbitScene(); if (arg) s.p.lattice = arg; return s; },
-    launch: () => { const s = launchScene(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
-    mire: () => mireScene((arg as MireState) ?? 'normal'),
-    jump: () => { const s = timeJumpScene(); s.p.speed = 1; return s; },
-    future: () => futureScene({ sky: 'web', skyColor: '#c8fcff', mire: 'thriving', foundry: 'normal', vanta: 'normal', lunaGone: false, traffic: ['mirrow', 'concord', 'drift', 'halcyon', 'vanta'], sela: true }),
-    city: () => { const s = cityScene(); s.p.mode = arg ?? 'protest'; return s; },
-    race: () => { const s = raceScene(); s.p.mode = arg ?? 'race'; return s; },
-    room: () => {
-      const s = shipScene();
-      s.p.room = (arg ?? 'hall') as RoomId;
-      s.p.look = { v: (arg2 ?? 'e1') as Variant, world: [] };
-      s.p.actors = CHAR_IDS.map((c, i) => ({ id: c, char: c, x: 140 + i * 50, y: 220 + (i % 2) * 18, face: i % 2 ? -1 : 1, moving: i % 2 === 0, me: i === 0 }));
-      return s;
-    },
-  };
-  stage.show(scenes[id](), 'cut');
+export function previewShip(stage: Stage, area: string, x: number) {
+  const ship = new ShipScene({ key: 'me', who: 'varga', name: 'You', color: '#5ee8f0' });
+  ship.place(area, x);
+  ship.actors = ALL_WALKERS.filter((w) => w !== 'varga').map((w, i) => ({ key: w, who: w, area, x: x - 200 + i * 38, y: 206 + (i % 4) * 11, face: (['d', 'l', 'r', 'u'] as const)[i % 4], moving: i % 3 === 0, name: w, color: '#caa9f3', seed: i }));
+  void stage.show(ship, 'cut');
 }

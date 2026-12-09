@@ -32,7 +32,7 @@ export function waitInput(root: HTMLElement, ms?: number, tok?: Token): Promise<
     let done = false;
     const finish = () => { if (done) return; done = true; root.removeEventListener('pointerdown', onPtr); window.removeEventListener('keydown', onKey); clearTimeout(timer); clearInterval(watch); resolve(); };
     const onPtr = (e: PointerEvent) => { if ((e.target as HTMLElement).closest('.no-advance')) return; finish(); };
-    const onKey = (e: KeyboardEvent) => { if (['Space', 'Enter'].includes(e.code) && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); finish(); } };
+    const onKey = (e: KeyboardEvent) => { if (['Space', 'Enter', 'KeyE'].includes(e.code) && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); finish(); } };
     const timer = ms ? window.setTimeout(finish, ms) : 0;
     const watch = window.setInterval(() => { if (tok?.dead) finish(); }, 100);
     setTimeout(() => { root.addEventListener('pointerdown', onPtr); window.addEventListener('keydown', onKey); }, 120);
