@@ -17,9 +17,9 @@ import type { Face } from './ship';
  * Seats light in their power's colour as votes are revealed.
  */
 
-const WALKER: Record<FactionId, WalkerId> = { concord: 'varga', mirrow: 'oru', vanta: 'halloran', halcyon: 'quill', drift: 'lumen' };
+const WALKER: Record<FactionId, WalkerId> = { concord: 'varga', vanta: 'halloran', halcyon: 'quill', freehold: 'ilse', archive: 'tamsin' };
 
-const CREW: Partial<Record<Speaker, WalkerId>> = { kite: 'kite', oru: 'oru', halloran: 'halloran', quill: 'quill', lumen: 'lumen', varga: 'varga' };
+const CREW: Partial<Record<Speaker, WalkerId>> = { kite: 'kite', oru: 'oru', halloran: 'halloran', quill: 'quill', lumen: 'lumen', varga: 'varga', ilse: 'ilse', tamsin: 'tamsin', nim: 'nim', bram: 'bram', dov: 'dov', pell: 'pell' };
 function speakerWalker(who: Speaker): WalkerId | null { return CREW[who] ?? null; }
 
 interface Place { x: number; y: number; face: Face }
@@ -104,7 +104,7 @@ export class CouncilShot implements Scene {
     // everyone else at the table, small and dim behind
     for (const [fa, p] of this.seating().sort((p, q) => p[1].y - q[1].y)) {
       if (this.absent.includes(fa) || WALKER[fa] === wf) continue;
-      drawWalker(g, WALKER[fa], p.x - cam, p.y - (fa === 'drift' ? 8 : 0), p.face, false, t, FACTION_IDS.indexOf(fa) * 3);
+      drawWalker(g, WALKER[fa], p.x - cam, p.y, p.face, false, t, FACTION_IDS.indexOf(fa) * 3);
     }
     g.globalCompositeOperation = 'lighter';
     g.globalAlpha = (0.85 + Math.sin(t * 2.1) * 0.06) * (1 - this.age * 0.5);
@@ -156,7 +156,7 @@ export class CouncilShot implements Scene {
         g.beginPath(); g.ellipse(x, p.y, 10, 3, 0, 0, Math.PI * 2); g.fill();
       }
       const who = WALKER[f];
-      drawWalker(g, who, x, p.y - (who === 'lumen' ? 8 : 0), p.face, false, t, FACTION_IDS.indexOf(f) * 3);
+      drawWalker(g, who, x, p.y, p.face, false, t, FACTION_IDS.indexOf(f) * 3);
     }
     g.globalCompositeOperation = 'lighter';
     g.globalAlpha = 0.85 + Math.sin(t * 2.1) * 0.06;

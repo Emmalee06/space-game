@@ -1,77 +1,66 @@
 # ELYSIUM
 
-*Sovereignty in a shared sky. A story-driven, online multiplayer pixel-art RPG.*
+*First contact. A story-driven, online multiplayer pixel-art RPG, about five minutes long.*
 
-> **How can we keep space peaceful when countries depend on it for military and national security?**
+> **2240. Something has arrived at the edge of human space. How should humanity respond?**
 
-Five powers share one solar system and one web of satellites, the **Lattice**, which guides every ship and carries every voice. It was built to keep everyone safe. Anything that can keep you safe can also be aimed.
-
-You are one power's **envoy** aboard the ark **Elysium**, the ship where the five powers meet. Walk its decks, talk to its crew and the other envoys, lobby, negotiate and read the terminals. When a crisis comes, take your seat in the council chamber and answer it. Then, after one decade, the game jumps **a thousand years** ahead to show what everyone did with it.
+You are the envoy of one of humanity's five factions aboard the ark **Elysium**, the ship where they meet. Thirty-one alien vessels are holding just outside human territory, asking to come in. The council decides, by secret vote, and then lives with the answer: ten years later, and three hundred years after that.
 
 **Play:** https://space-game-swart-kappa.vercel.app
 
-This is **not** a strategy game. There is no map, no empire, no resources and no timer. It is a short story told in four scenarios, each around five minutes long, that you and up to four other people play together aboard one ship.
+This is **not** a strategy game. There is no map, no empire and **no timer**. Every step waits for the players. It is a short story told as a decision tree, played by 1–5 people aboard one ship (empty seats are played by AI envoys).
 
-- **Online first:** 1–5 players with room codes and no accounts. You see each other walking the decks, talk aloud or whisper, make and break pledges, and vote in secret. Empty seats are played by AI envoys, who walk the ship too.
-- **A walkable ship:** concourse, bridge, council chamber, observatory, crew ring, crew quarters, engineering and garden, joined by doorways, halls and a lift. The crew and envoys move around it and each know a different side of the crisis.
-- **A council you sit in:** the chamber is a scene, with every member at the table. Dialogue appears in one box at the bottom centre; your choices replace the box and the others react.
-- **Consequences you see:** the outcome plays as a cinematic, and then the ship itself changes (alerts, darkness, who still comes to the table).
-
-![Title](docs/screenshots/title.png)
-![Aboard the Elysium](docs/screenshots/aboard.png)
-![The council chamber](docs/screenshots/council.png)
-![Speaking in council](docs/screenshots/closeup.png)
-![Year 3300](docs/screenshots/ending.png)
+- **Online first:** room codes, no accounts. You see each other walking the decks, speak aloud or whisper, make and break pledges, sabotage, and vote in secret.
+- **Talking matters:** what you type in the chat is your public stance. The AI envoys can be won over by it, and at the vote you're held to it.
+- **Influence decides the winner:** whoever holds the most influence in the solar system when the story ends wins.
 
 ---
+
+## The story (the decision tree)
+
+```
+2240  SCENARIO 1  THE ARRIVAL ............................ ACCEPT THE ALIENS | REJECT THE ALIENS
+2250  SCENARIO 2  ten years later
+        A (accepted)  how should humans and aliens live together? ... EQUAL RIGHTS | HUMAN CONTROL
+        B (rejected)  how should factions gain control of space? ..... COOPERATE | COMPETE
+2550  SCENARIO 3  three hundred years later
+        Outcome 1 (equal rights)  the extremist attack ........... PUNISH THE ATTACKERS | PROTECT THE FRAGILE PEACE
+        Outcome 2 (human control) the rebellion .................. UNRESOLVED STORY DECISION (no ending written yet)
+        Outcome 3 (cooperate)     the extremist attack ........... PUNISH THE ATTACKERS | PROTECT THE FRAGILE PEACE
+        Outcome 4 (compete)       the rebellion .................. UNRESOLVED STORY DECISION (no ending written yet)
+```
+
+Every node is its own decision in `src/game/story.ts`; branches are never merged. Outcomes 2 and 4 have no final decision in the tree yet, so the game shows the crisis and then an **UNRESOLVED STORY DECISION** card instead of inventing one.
 
 ## How a game works
 
 ```
-SCENARIO INTRO ─▶ EXPLORE & DISCUSS ─▶ COUNCIL MEETING ─▶ DECISIONS ─▶ CONSEQUENCES ─▶ NEXT SCENARIO
-                                            (four scenarios, 2291–2300, then +1000 years)
+2240 ARRIVAL ─▶ COUNCIL ─▶ REVEAL ─▶ +10 YEARS ─▶ ABOARD ─▶ COUNCIL ─▶ REVEAL ─▶ +300 YEARS ─▶ ABOARD ─▶ COUNCIL ─▶ REVEAL ─▶ ENDING & WINNER
 ```
-
-**Controls:** walk with **WASD** or the arrow keys (hold **Shift** to hurry), or click where you want to go. **E** or **Enter** talks, uses things and goes through doors. **Tab** opens your notes (pledges, your sealed orders). Online, **T** speaks to everyone.
 
 | Step | What happens |
 | --- | --- |
-| **Scenario intro** | A short cinematic of the crisis: an unknown fleet at Europa, the Lattice's targeting keys, Mire's ocean, a launch from the Foundry. |
-| **Explore & discuss** | Walk the ship. The crew each have a perspective on the crisis; the other envoys can be found around the decks. Lobby them, offer pledges to vote together, or scheme: the comms array on the bridge reads one envoy's sealed orders, and the relay in engineering can make one vote never arrive. When you are ready, take your seat in the council chamber. |
-| **Council meeting** | When every envoy is seated, the council sits. The crisis is put to the table, everyone speaks (argue for or against a course, vouch for or cast doubt on another envoy, ask everyone to slow down, or listen), and pledges are offered across the table. |
-| **Decisions** | Everyone votes in secret. There is no timer, and nothing about the outcome is shown before the vote. |
-| **Consequences** | Each seat's vote is revealed, pledges are shown kept or broken, any vote that never arrived is exposed, the outcome plays out as a cinematic, and the ship changes. |
-| **+1000 years** | The shared future, the ending, and everyone's sealed orders opened at last. |
+| **Cinematic** | A few painted shots set the scene (the fleet at the border, the cities, the frontier), with year labels and time jumps. |
+| **Aboard** | Walk the ship. The crew, the visitors living aboard (in the accepted branch) and the other envoys each see things differently. Argue with an envoy, offer a pledge, read someone's sealed orders at the comms array, or open the council relay to make one vote vanish. Type in the chat (**T**) to say where you stand. **GO TO THE COUNCIL** takes you straight to the chamber. |
+| **Council** | When everyone is seated, the council sits. The situation is put to the table, every envoy says where they stand, and you can speak, vouch for or cast doubt on someone, or type your own words. Then everyone votes in secret. The options say what the choice is, never what it will cause. |
+| **Reveal** | Every vote is shown, then the result (ties go to the side holding more influence), pledges kept or broken, sabotage, anyone who said one thing and voted another, two envoys' reactions, and who gained or lost influence and why. Then the consequence plays out. |
+| **Ending** | The outcome, the path you took, and the winner: everyone's influence with the hidden parts (sealed orders carried out, sabotage nobody saw) finally counted. |
 
-**Sealed orders.** Each envoy gets a secret agenda from their government (open the door to the refugees, or close it; hold the Lattice, share it, or blind it; drill Mire or protect it; no one dies, or make an example). Nobody else sees yours until the end.
+**Influence.** Everyone starts at 5. Voting with the council (+2), calling it right in public (+1), winning an envoy over (+1), keeping a pledge (+1) and being vouched for (+1) raise it. Breaking a pledge (−1), being doubted (−1), arguing one way and voting the other (−2) and being caught sabotaging (−3) lower it. Sealed orders carried out are worth +4 at the end.
 
-## Aboard the Elysium
+**Controls:** **WASD** / arrows (Shift to hurry) or click to walk. **E** talks and uses things. **T** speaks aloud. **Tab** opens your notes.
 
-| Deck | Room | What's there |
-| --- | --- | --- |
-| 1 | **Concourse** | The main hall: the council doors, portholes, the lift. |
-| 1 | **Bridge** | The helm and the comms array (intercept one envoy's orders, once). Ilse, the navigator. |
-| 1 | **Council Chamber** | The round table and the rose window. Take your seat here. |
-| 1 | **Observatory** | The telescope shows the current crisis. |
-| 2 | **Crew Ring** | The lower hall. Pell, deck security. |
-| 2 | **Crew Quarters** | Your bunk and the letters from home (your sealed orders). Dov, the quartermaster. |
-| 2 | **Engineering** | The reactor and the council relay (make one vote vanish, once). Bram, the chief engineer. |
-| 2 | **Garden** | Seed trays and a still pool of Mire water. Nim, a Mirrow gardener. |
+## The factions
 
-## The powers
-
-
-| Power | Species | Leader |
+| Faction | Who | Envoy |
 |---|---|---|
-| **The Concord** | Humans | Director Ines Varga |
-| **The Mirrow** | Amphibian choir-folk | Oru, Elder of the Shallows |
-| **Vanta** | Augmented humans, surveillance state | Admiral Halloran |
-| **Halcyon Extraction** | The Aurel (gold-crested) | Chairman Quill |
-| **The Drift** | Gas-giant medusae | Lumen-of-Many |
+| **The Concord** | Earth's governments | Director Ines Varga |
+| **Vanta Command** | The fleet | Admiral Halloran |
+| **Halcyon Extraction** | The corporations | Chairman Quill |
+| **The Freehold** | The outer colonies | Captain Ilse Marr |
+| **The Archive** | Scholars and scientists | Archivist Tamsin Reyes |
 
-KITE, the Lattice's caretaker AI, narrates and floats about the ship. The crew of the Elysium are Ilse (navigator), Bram (chief engineer), Tamsin (archivist), Dov (quartermaster), Nim (gardener) and Pell (deck security). The Sela, moth-winged refugees, are the strangers who arrive in the first crisis.
-
----
+KITE, the ship's mind, chairs the council. The crew are Bram (chief engineer), Dov (quartermaster) and Pell (deck security). The visitors are never named by humans: their envoy is Lumen-of-Many, and Oru and Nim live aboard if humanity lets them in.
 
 ## Running it locally
 
@@ -93,13 +82,13 @@ Then open http://localhost:5173.
 | `npm test` | Rules tests: hundreds of full games, determinism, and reachability of every ending |
 | `npm run relay:local` | Start a local multiplayer relay on `ws://localhost:8899` |
 | `npm run test:mp` | Three browser players play a full online game against the local relay (needs `dev` and `relay:local` running) |
-| `npm run test:play` | One browser plays a full solo game, start to finish (needs `dev`) |
+| `npm run test:play` | One browser plays a full solo game, start to finish (needs `dev`). `node scripts/play-test.cjs <url> <players> <shotsDir> reject,compete` picks the branch every player votes for. |
 
 **Testing multiplayer yourself:**
 - Open several windows with `?broker=ws://localhost:8899` while `npm run relay:local` is running.
 - Or, with no relay at all, use `?net=local` to play between tabs of the same browser.
 
-**Dev tools:** `?ship=<room>&x=<pos>` previews a room of the ship with its cast (`concourse`, `bridge`, `council`, `observatory`, `lower`, `quarters`, `engineering`, `garden`). `?scene=title`, `?scene=shot:wide|shoulder|window`, `?scene=closeup:<who>`, and `?scene=europa|orbit|mire|launch|galaxy|exterior` preview single scenes.
+**Dev tools:** `?ship=<room>&x=<pos>` previews a room of the ship with its cast (`concourse`, `bridge`, `council`, `observatory`, `lower`, `quarters`, `engineering`, `garden`). `?scene=title`, `?scene=shot:wide|shoulder|window`, `?scene=closeup:<who>`, and `?scene=arrival|city|frontier[:mode]|galaxy|exterior` preview single scenes (e.g. `?scene=city:rebellion`).
 
 ## Deploying
 
@@ -148,13 +137,13 @@ art/        the pixel-art pipeline (Python): lib/ (palette, painter, .ase writer
 public/assets/  exported PNG + JSON used by the game
 src/
   game/     the rules: pure, deterministic, host-authoritative (no DOM)
-            types, factions, scenarios (the four crises), agendas (sealed orders), ai, game (phases), future (endings)
+            types, factions, story (the decision tree, every line of it), objectives (sealed orders), ai, game (phases, influence, winner)
   net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state sync, chat, player positions)
   world/    layout.json (rooms, doors, spots) · assets (loader, sprite drawing) · ship (walking, doors, NPCs)
             cast (who is aboard, what they say, what each spot does) · councilShot (the chamber in session) · title
-  art/      cinematic scenes for the crises and the future
+  art/      cinematic scenes (ink/contact.ts: the arrival, the cities, the frontier), portraits, emblems
   engine/   stage (canvas, scaling, transitions), paint (pixel primitives), audio (procedural WebAudio), tween, noise
-  ui/       app (title, lobby), hud (dialogue box, choices), gameView (the scenario loop)
+  ui/       app (title, lobby), hud (dialogue box, choices), gameView (the story loop)
 tests/      rules tests
 scripts/    local relay, solo and multiplayer end-to-end play-tests
 ```

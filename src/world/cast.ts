@@ -1,71 +1,88 @@
 import { aiChoice } from '../game/ai';
-import { AGENDAS } from '../game/agendas';
-import { FACTIONS } from '../game/factions';
-import { scenarioFor } from '../game/scenarios';
-import type { FactionId, GameState, PrivateView, Speaker } from '../game/types';
+import { ENVOY_OF, FACTIONS, FACTION_OF } from '../game/factions';
+import { currentDecision, stepOf } from '../game/game';
+import { OBJECTIVES } from '../game/objectives';
+import { DECISIONS, jumpBeats, optionOf, outcomeNo } from '../game/story';
+import type { FactionId, GameState, OptionId, PrivateView, Speaker } from '../game/types';
 import { FACTION_IDS } from '../game/types';
 import type { WalkerId } from './assets';
 
+export { ENVOY_OF, FACTION_OF };
+
 /**
- * Who lives aboard the ark, where they are during each scenario, and what
- * they say. Everything reads the shared state, so the ship talks about what
- * the council actually did. The crew each see the scenario from somewhere
- * different (navigation, engineering, the archive, the mess, the garden,
- * security): walking the ship and asking around is how you learn what is at
- * stake before the vote.
+ * Who is aboard the Elysium between councils, where they are, and what they
+ * say. The ship changes with the story: in the accepted branch the visitors
+ * live and work aboard; in the rejected branch the halls fill with faction
+ * staff; three hundred years on, the crew talk about what that choice became.
+ * Everything reads the shared state, so the ship talks about what the
+ * council actually did.
  */
 
-export type CastKey = Speaker | 'ilse' | 'bram' | 'tamsin' | 'dov' | 'nim' | 'pell';
+export type CastKey = Speaker;
 
-export const ENVOY_OF: Record<FactionId, Speaker> = { concord: 'varga', mirrow: 'oru', vanta: 'halloran', halcyon: 'quill', drift: 'lumen' };
-export const FACTION_OF: Partial<Record<CastKey, FactionId>> = { varga: 'concord', oru: 'mirrow', halloran: 'vanta', quill: 'halcyon', lumen: 'drift' };
+/** Where we are in the tree, as far as the crew are concerned. */
+export type Ctx = '2A' | '2B' | 'O1' | 'O2' | 'O3' | 'O4' | '';
+export function ctxOf(s: GameState): Ctx {
+  const k = s.phase.kind;
+  if (k === 'lobby' || k === 'intro') return '';
+  const step = stepOf(s);
+  if (step === 1) return '';
+  if (step === 2) return s.path.contact === 'accept' ? '2A' : s.path.contact === 'reject' ? '2B' : '';
+  const o = outcomeNo(s.path);
+  return o ? (`O${o}` as Ctx) : '';
+}
+/** The visitors live aboard in the accepted branch. */
+const aliensAboard = (c: Ctx) => c === '2A' || c === 'O1' || c === 'O2' || c === 'O4';
 
 export const INFO: Record<WalkerId, { name: string; role: string; accent: string }> = {
   varga: { name: 'Director Varga', role: 'The Concord', accent: '#5ee8f0' },
-  halloran: { name: 'Admiral Halloran', role: 'Vanta', accent: '#ff5fb4' },
-  quill: { name: 'Chairman Quill', role: 'Halcyon Extraction', accent: '#ffc46a' },
-  oru: { name: 'Oru', role: 'The Mirrow', accent: '#a8f0a0' },
-  lumen: { name: 'Lumen-of-Many', role: 'The Drift', accent: '#caa9f3' },
-  kite: { name: 'KITE', role: 'Lattice caretaker', accent: '#3fe0d0' },
-  ilse: { name: 'Ilse Marr', role: 'Navigator', accent: '#a6b8f2' },
+  halloran: { name: 'Admiral Halloran', role: 'Vanta Command', accent: '#ff5fb4' },
+  quill: { name: 'Chairman Quill', role: 'Halcyon', accent: '#ffc46a' },
+  ilse: { name: 'Captain Marr', role: 'The Freehold', accent: '#a8f0a0' },
+  tamsin: { name: 'Archivist Reyes', role: 'The Archive', accent: '#b48ae6' },
+  oru: { name: 'Oru', role: 'One of the visitors', accent: '#a8f0a0' },
+  lumen: { name: 'Lumen-of-Many', role: 'The visitors\' envoy', accent: '#caa9f3' },
+  nim: { name: 'Nim', role: 'One of the visitors', accent: '#7ac66c' },
+  kite: { name: 'KITE', role: 'Ship\'s mind', accent: '#3fe0d0' },
   bram: { name: 'Bram Okonkwo', role: 'Chief engineer', accent: '#f6b468' },
-  tamsin: { name: 'Tamsin Reyes', role: 'Archivist', accent: '#b37ad4' },
   dov: { name: 'Dov', role: 'Quartermaster', accent: '#e4d2fa' },
-  nim: { name: 'Nim', role: 'Gardener', accent: '#7ac66c' },
   pell: { name: 'Pell', role: 'Deck security', accent: '#ff7cc8' },
 };
 
 export interface CastMember { key: CastKey; who: WalkerId; faction: FactionId | null; area: string; range: [number, number]; speed: number }
 
-const era = (s: GameState) => ('era' in s.phase ? s.phase.era : 0);
-
 /** Everyone aboard who is not a player, and where they are right now. */
 export function castFor(s: GameState): CastMember[] {
-  const e = era(s), k = s.phase.kind;
+  const c = ctxOf(s), k = s.phase.kind;
   const at = (key: CastKey, area: string, a: number, b: number, speed = 38): CastMember => ({ key, who: key as WalkerId, faction: FACTION_OF[key] ?? null, area, range: [a, b], speed });
   const out: CastMember[] = [
-    at('ilse', 'bridge', 160, 420),
+    at('kite', k === 'explore' ? 'concourse' : 'council', k === 'explore' ? 420 : 260, k === 'explore' ? 640 : 420, 50),
     at('bram', 'engineering', 90, 480),
-    at('tamsin', 'concourse', 240, 380),
     at('dov', 'quarters', 320, 460),
-    at('nim', 'garden', 80, 480),
-    at('pell', 'concourse', 560, 960, 46),
-    at('kite', k === 'intro' ? 'concourse' : 'council', k === 'intro' ? 400 : 260, k === 'intro' ? 620 : 420, 50),
+    at('pell', 'concourse', 700, 980, 46),
   ];
-  // AI envoys: spread through the ship during a scenario (go find them), at the table otherwise.
-  const spots: Record<Speaker, [string, number, number][]> = {
-    varga: [['concourse', 600, 760], ['observatory', 160, 300], ['bridge', 330, 520], ['concourse', 200, 420]],
-    halloran: [['bridge', 380, 560], ['engineering', 380, 640], ['concourse', 700, 980], ['bridge', 200, 420]],
-    quill: [['observatory', 300, 560], ['concourse', 120, 300], ['engineering', 100, 300], ['quarters', 340, 520]],
-    oru: [['garden', 200, 460], ['garden', 300, 520], ['lower', 520, 700], ['council', 120, 300]],
-    lumen: [['observatory', 380, 600], ['lower', 300, 600], ['garden', 120, 300], ['observatory', 120, 400]],
-    kite: [], sela: [],
+  if (aliensAboard(c)) {
+    // The visitors aboard: in the garden, the crew ring, the observatory.
+    out.push(at('oru', 'garden', 200, 460, 24));
+    out.push(at('nim', c === 'O2' || c === 'O4' ? 'lower' : 'garden', c === 'O2' || c === 'O4' ? 520 : 80, c === 'O2' || c === 'O4' ? 760 : 300, 30));
+  }
+  // The visitors' envoy, come to demand justice after the attack.
+  if (c === 'O1' || c === 'O3') out.push(at('lumen', 'observatory', 120, 420, 26));
+  // AI envoys: out and about between councils (go and find them), at the table otherwise.
+  const spots: Record<FactionId, [string, number, number][]> = {
+    concord: [['concourse', 600, 760], ['observatory', 160, 300]],
+    vanta: [['bridge', 380, 560], ['engineering', 380, 640]],
+    halcyon: [['observatory', 300, 560], ['concourse', 120, 300]],
+    freehold: [['bridge', 160, 360], ['lower', 300, 520]],
+    archive: [['concourse', 220, 400], ['garden', 300, 520]],
   };
+  const step = stepOf(s);
   for (const seat of s.seats) {
     if (seat.playerId) continue;
     const sp = ENVOY_OF[seat.faction];
-    if (k === 'explore') { const [a, x0, x1] = spots[sp][(e - 1) % 4]; out.push(at(sp, a, x0, x1, sp === 'oru' ? 24 : 34)); }
-    else out.push(at(sp, 'council', 140 + FACTION_IDS.indexOf(seat.faction) * 70, 160 + FACTION_IDS.indexOf(seat.faction) * 70, 20));
+    const i = FACTION_IDS.indexOf(seat.faction);
+    if (k === 'explore') { const [a, x0, x1] = spots[seat.faction][(step + i) % 2]; out.push(at(sp, a, x0, x1, 34)); }
+    else out.push(at(sp, 'council', 140 + i * 70, 160 + i * 70, 20));
   }
   return out;
 }
@@ -74,152 +91,148 @@ export function castFor(s: GameState): CastMember[] {
 
 export interface Memory { talks: Partial<Record<string, number>> }
 
-/** A guess at what an AI envoy will vote, from what it lets slip (its real orders stay secret). */
-export function guessLean(s: GameState, f: FactionId): string {
+/** A guess at what an AI envoy will vote, from what it lets slip (its real intention stays secret). */
+export function guessLean(s: GameState, f: FactionId): OptionId | null {
+  const d = currentDecision(s);
+  if (!d) return null;
   const copy = JSON.parse(JSON.stringify(s)) as GameState;
-  copy.rng = (s.seed ^ (era(s) * 7919) ^ (f.length * 104729)) | 0;
-  return aiChoice(copy, f, era(s));
+  copy.rng = (s.seed ^ (stepOf(s) * 7919) ^ (f.length * 104729)) | 0;
+  return aiChoice(copy, f, d);
 }
 
 const short = (f: FactionId) => FACTIONS[f].short;
+const pick = <T,>(xs: T[], n: number) => xs[n % xs.length];
 
-/** What a crew member (or KITE) says. They each know a different side of the scenario. */
-export function crewTalk(key: CastKey, s: GameState, me: FactionId, mem: Memory): string[] {
+/** What the crew (and the visitors aboard) say. Each sees the situation from somewhere different. */
+export function crewTalk(key: CastKey, s: GameState, _me: FactionId, mem: Memory): string[] {
   const n = mem.talks[key] ?? 0;
   mem.talks[key] = n + 1;
-  const e = era(s), k = s.phase.kind;
-  const last = s.outcomes[s.outcomes.length - 1];
+  const c = ctxOf(s);
   const hello: Partial<Record<CastKey, string>> = {
-    kite: 'Oh! Hello. I\'m KITE. I look after the Lattice: the satellites every ship in the system uses to see, steer and speak.',
-    ilse: `Ilse Marr, navigation. You're ${short(me)}'s envoy? Welcome aboard.`,
-    bram: 'Bram Okonkwo. Chief engineer. Mind the conduit, it bites.',
-    tamsin: 'Tamsin Reyes. I keep the archive. Every word said in that chamber gets written down.',
-    dov: 'Dov. Quartermaster. If you\'re hungry, there\'s soup. If you\'re not, there\'s still soup.',
-    nim: 'Oh. Hello. I\'m Nim. I keep the garden. The Mirrow loaned me to the ship. Or the ship to me.',
-    pell: 'Pell. Deck security. Keep your hands where I can see them and we\'ll get along.',
+    kite: 'Oh, hello! I\'m KITE. I run the ship, mostly, and I keep the council\'s minutes. Please don\'t ask me how I feel about the minutes.',
+    bram: 'Bram Okonkwo, chief engineer. Mind the conduit on your left. It bites.',
+    dov: 'I\'m Dov, the quartermaster. If you\'re hungry there\'s soup, and if you\'re not hungry there\'s still soup.',
+    pell: 'Pell, deck security. Keep your hands where I can see them and we\'ll get along fine.',
+    oru: 'Hrrm. You walk loudly, young one. Sit, if you want. We are never in a hurry.',
+    nim: 'Oh! Hello. I\'m Nim. I keep the garden. I think the garden also keeps me.',
+    lumen: '...we have been watching your light for a long time, envoy...',
+  };
+  const L: Partial<Record<CastKey, Partial<Record<Ctx, string[][]>>>> = {
+    kite: {
+      '2A': [['Ten years since we let them in. The question in front of the council now is how we all live together. You can take your seat whenever you\'re ready. Nobody\'s rushing you.'],
+        ['Talk to the crew, and to Oru in the garden. If you want to change an envoy\'s mind, find them before the session starts.'],
+        ['I hear everything said in the halls, by the way. So does everyone else. Say it out loud if you mean it.']],
+      '2B': [['Ten years since we sent them away. Now every faction wants the same handful of worlds. Take your seat when you\'re ready.'],
+        ['Find the other envoys before the session. A pledge made in a corridor counts just as much as one made at the table. It\'s only checked when the votes come out.'],
+        ['The telescope in the observatory shows the claims as they stand. It\'s rather a lot of colours.']],
+      O1: [['Three hundred years. I\'ve kept every set of minutes. The attack was this morning. The council meets as soon as you\'re all seated.'], ['Lumen is aboard, in the observatory. I\'d listen to them, if I were you. I\'m not you, so I\'ll listen for both of us.']],
+      O2: [['I have kept this ship running for three hundred years, and I have never been afraid aboard it until today.'], ['The council meets in the chamber. I don\'t know what it can decide any more, but it\'s meeting.']],
+      O3: [['Three hundred years of borders. The attack was this morning, and the council meets as soon as you\'re all seated.'], ['The territories are recalling their ambassadors one by one. You might be the last council that meets in full.']],
+      O4: [['I have kept this ship running for three hundred years, and I have never been afraid aboard it until today.'], ['The council meets in the chamber. I don\'t know what it can decide any more, but it\'s meeting.']],
+    },
+    bram: {
+      '2A': [['Two of my best fitters are visitors now. They can hear a bearing going bad from three decks away.', 'Mind you, half the crew still won\'t share a lift with them.'],
+        ['That relay cabinet carries every vote from the chamber. If you ever see the panel open, come and find me.']],
+      '2B': [['Every faction wants this ship\'s reactor specs now. Very flattering. I\'ve said no to all of them.', 'If you ever see the relay panel open, come and find me. That cabinet carries every vote from the chamber.'],
+        ['Vanta asked me how fast the Elysium could leave the border if it had to. I said I\'d have to check. I didn\'t check.']],
+      O1: [['My grandmother fitted this reactor. Her apprentice was one of the visitors. Mine is too.', 'After this morning, though, I\'ve had to put a lock on the relay for the first time in a hundred years.']],
+      O2: [['They\'ve taken the engine decks on half the stations in the system. Not this one. Not yet.', 'If they come for this one, I\'m not going to fight them. I\'m going to make tea and hope.']],
+      O3: [['The parts we need come from three different territories now. Two of them have stopped shipping to the third.', 'I\'ve got a relay to look after and nothing to fix it with.']],
+      O4: [['They\'ve taken the engine decks on half the stations in the system. Not this one. Not yet.', 'If they come for this one, I\'m not going to fight them. I\'m going to make tea and hope.']],
+    },
+    dov: {
+      '2A': [['I had to learn eleven new recipes. Some of them want their soup cold. Some of them want it alive. I drew the line at alive.'],
+        ['The mess is quieter than it used to be. People sit with their own sort. I keep moving the tables around, and they keep moving them back.']],
+      '2B': [['Every faction sends its own cook now. I\'m not offended. I am, actually, a little bit offended.'],
+        ['There are rumours in the mess that Halcyon already owns half the asteroids it\'s claiming. Rumours in the mess are right about half the time.']],
+      O1: [['My family has fed this council for nine generations. My great-great-something started the soup.', 'The mixed tables were always the loudest in here. Tonight nobody\'s talking.']],
+      O2: [['Half the ration lines on Earth are run by them now. The other half are run by people who used to run this ship.', 'I\'m still making soup. Somebody has to.']],
+      O3: [['The soup used to have spices from four territories. Now it\'s got two. It\'s fine. It\'s a bit sad.']],
+      O4: [['Half the ration lines on Earth are run by them now. The other half are run by people who used to run this ship.', 'I\'m still making soup. Somebody has to.']],
+    },
+    pell: {
+      '2A': [['There was a fight in the concourse last week. A human threw the first punch. I wrote it up, and I got letters about that.'],
+        ['I\'ve doubled the watch on Engineering. That relay carries every vote in the chamber.']],
+      '2B': [['Four factions\' security teams on one ship, and none of them talk to each other. I spend my days walking between them.'],
+        ['Somebody has been walking the Engineering deck at odd hours. I\'d like to know who.']],
+      O1: [['They tell me the attackers trained in the outer colonies. People already think I\'m going to start searching every human who walks past.', 'I\'m not going to do that. Probably not.']],
+      O2: [['The ship\'s neutral. That\'s the only reason we\'re still flying our own flag.', 'If the council can\'t hold this room, I\'ll hold the doors myself. That\'s all I\'ve got left.']],
+      O3: [['Three of the territories have stopped sharing security bulletins. So now I find things out by watching the news, the same as everyone else.']],
+      O4: [['The ship\'s neutral. That\'s the only reason we\'re still flying our own flag.', 'If the council can\'t hold this room, I\'ll hold the doors myself. That\'s all I\'ve got left.']],
+    },
+    oru: {
+      '2A': [['We were told this land, and then we needed a little more. In our language, those are the same sentence. I am learning that in yours they are not.'],
+        ['Some of your people have been very kind to us. Some of them throw things. We are trying to remember the kind ones.']],
+      O1: [['My grandmother sat in this garden when your council made us equal. I have her chair.', 'Some of yours are afraid they are disappearing into us. We are not trying to swallow anyone. I don\'t know how to make them believe that.']],
+      O2: [['Hrrm. You want to know if I knew. I knew. All of us knew, for a very long time.', 'You held us for generations. You can\'t be surprised that we learned to hold things too.']],
+      O4: [['Hrrm. You want to know if I knew. I knew. All of us knew, for a very long time.', 'You held us for generations. You can\'t be surprised that we learned to hold things too.']],
+    },
+    nim: {
+      '2A': [['Your air is very dry. I mist myself every hour. People stare at me, but I\'d rather be stared at than crack.'],
+        ['There\'s a march on Earth today. Someone sent me a picture of a sign. It had a drawing of me on it, and it wasn\'t a kind drawing.']],
+      O1: [['I\'m a quarter human, on my mother\'s side. Nobody believes me until I sneeze.']],
+      O2: [['They told us to stay below decks until the council decides something. Who told you? I can\'t say.']],
+      O4: [['They told us to stay below decks until the council decides something. Who told you? I can\'t say.']],
+    },
+    lumen: {
+      O1: [['...we have lived three hundred years among you. we asked once for very little. we ask now for justice...'], ['...what you decide will tell us what kind of people we live among...']],
+      O3: [['...our people were in that building. we were your guests, across your borders...'], ['...we do not ask you to be cruel. we ask you to be fair. we will know the difference...']],
+    },
   };
   const out: string[] = [];
   if (n === 0 && hello[key]) out.push(hello[key]!);
-  if (k === 'intro') {
-    const intro: Partial<Record<CastKey, string[]>> = {
-      kite: ['This is the Elysium. Neutral ground. Five powers, one ship, nobody in charge.', 'Walk with WASD or the arrow keys. E talks and uses things. Shift if you\'re in a hurry. Tab opens your notes.', 'When you\'re ready, take your seat: the Council Chamber is through the grand doors in the middle of the concourse.'],
-      ilse: ['We hold station between Ceres and Europa. Every route in the system crosses here.', 'Every ship out there steers by the Lattice. Including the warships. Especially the warships.'],
-      bram: ['Reactor runs on Mire brine, like everyone\'s. That relay over there carries the council\'s votes to the Lattice.', 'If you ever see that relay panel open, you come and find me.'],
-      tamsin: ['The question this council was founded on: how do you keep space peaceful when every power needs it for its own defence?', 'Nobody has answered it yet. They keep voting anyway.'],
-      dov: ['Gossip? Halloran never sleeps. Quill tips in gold. Oru brings his own water. Lumen... floats.'],
-      nim: ['Plants grow better here than on any station. The light comes straight off the planet.'],
-      pell: ['Quiet corridors. I like them quiet. Engineering is off limits during sessions, by the way. Not that anyone listens.'],
-    };
-    out.push(...(intro[key] ?? ['...']).slice(n === 0 ? 0 : (n % 2), n === 0 ? 2 : (n % 2) + 1));
-    return out;
-  }
-  if (k === 'explore') {
-    const sc = scenarioFor(e);
-    const lines: Partial<Record<CastKey, string[][]>> = {
-      kite: [
-        [`It's ${sc.title.toLowerCase()}. Talk to whoever you can. When you're ready, take your seat in the chamber. Nobody's rushing you.`],
-        ['Envoys can be talked round, sometimes. Depends how much they like you. And what they were told to want.'],
-        ['I\'ll be honest. I hate this part.'],
-      ],
-      ilse: [
-        [['Forty-one hulls, no transponders. I can see their drives on the plot: old, patched, running on fumes. That isn\'t how an invasion looks. Or it\'s exactly how a clever one would.', 'Every power\'s defence net is lit up over Europa right now. One nervous gunner is all it takes.'],
-          ['Whoever holds the targeting keys can turn every navigation satellite into a gun sight. Mine included.', 'If the keys go to one power, everyone else flies blind the moment they say so.'],
-          ['Halcyon\'s drill ships are parked over Mire. Their fuel routes run past this ship.', 'Cheap fuel means cheap patrols. Everyone\'s navy wants Mire drilled. Nobody says it.'],
-          ['It\'s accelerating. Ballistic, for now. If it\'s a weapon, it reaches Luna in under an hour.', s.lattice === 'dark' ? 'With the targeting layer gone I\'m reading it off radar like it\'s 1960.' : 'Every gun in the system just turned toward the Foundry.']][e - 1],
-      ],
-      bram: [
-        [['If those ships want to dock, we\'d need to share air, water, power. We can. It\'d be tight.', 'And if someone shoots at them from this sky, the Sela will know which sky it came from.'],
-          ['The keys are a chip. One chip. I\'ve held it. It\'s warm.', 'Burn it and nobody can aim the Lattice again. Including at the next thing that comes out of Jupiter\'s shadow.'],
-          ['Every reactor in the sky drinks Mire brine. This one too.', s.flags.selaSettled ? 'The Sela ships run on it too, now. More mouths.' : 'Without it the fleets go cold. Every power knows it.'],
-          ['The relay\'s humming. Everybody\'s sending orders at once.', 'If this goes wrong, I\'ve got the blast doors on a hair trigger. Never had to before.']][e - 1],
-      ],
-      tamsin: [
-        [['First contact protocol? There isn\'t one. There\'s a draft. It\'s mostly about who gets to speak first.', 'History doesn\'t remember who was right. It remembers who fired.'],
-          ['The Lattice was built as a commons: nobody owns the sky. Then every navy started using it.', s.flags.selaFired ? 'Since Europa, every power wants a hand on the trigger. They call it deterrence.' : 'Deterrence only works if nobody actually believes you\'ll use it. Or everybody does. I forget which.'],
-          ['The Mirrow have never been asked anything by this council. They\'ve only been told.', 'The record shows three powers voted to "protect" places that later became bases. Just saying.'],
-          ['Everything this council did for a decade led here. I\'ve been writing it all down.', last ? `Last session: ${last.shipNote}` : 'I hope someone reads it.']][e - 1],
-      ],
-      dov: [
-        [['If they come aboard I\'ll need a bigger pot.', 'Half the crew want to feed them. The other half want to lock the hatches.'],
-          ['Everyone\'s eating fast. Bad sign.', 'Halloran asked me which way the galley vents. Who asks that?'],
-          ['Brine\'s rationed in the galley already. Hot water on Tuesdays.', 'Nim\'s been crying in the garden. Don\'t tell her I told you.'],
-          ['Nobody\'s eating. That\'s the worst sign there is.']][e - 1],
-      ],
-      nim: [
-        [['The Sela sing too. I heard them on the open band. Their song is very tired.'],
-          ['Back home, the elders say a sky that can aim is a sky that will.', 'But they also say a sky that can\'t see is a sky that drowns.'],
-          ['Mire is my home. Our ocean remembers every song ever sung into it.', 'If they drain the shallows the songs go too. Nobody can sing them back.'],
-          [s.flags.mireDrained ? 'The shallows are quiet now. I keep watering these as if that helps.' : 'Please, whatever you choose. Choose it slowly.']][e - 1],
-      ],
-      pell: [
-        [['If they\'re hostile, we\'re the first thing they\'d hit. If they\'re not, we\'re the first thing that could hit them.', 'I\'ve doubled the watch on Engineering. That relay carries every vote in the chamber.'],
-          ['Somebody\'s been walking the Engineering deck at odd hours.', `Tension index: ${s.tension} of 10.`],
-          ['Halcyon security asked for access to the comms array. I said no. They asked nicely, which worried me more.'],
-          [`Tension index: ${s.tension}. I don't like the number.`, 'If it comes to it, I\'ll hold the chamber doors. Nobody leaves until it\'s settled.']][e - 1],
-      ],
-    };
-    const pool = lines[key];
-    if (pool) {
-      const set = pool[n % pool.length];
-      out.push(...(Array.isArray(set) ? set : [set]).flat() as string[]);
-    } else out.push('...');
-    return out;
-  }
-  // between and after: what happened
-  if (last) {
-    const after: Partial<Record<CastKey, string>> = {
-      kite: last.jammed.length ? 'Something went wrong with the relay last session. I\'m looking into it. Quietly.' : 'The council has spoken. I\'m updating the sky.',
-      ilse: last.shipNote,
-      bram: last.jammed.length ? 'Someone had the relay panel off. The tool marks are fresh.' : 'Relay held. Good.',
-      tamsin: `For the record: ${last.shipNote}`,
-      dov: s.tension >= 6 ? 'Everyone\'s jumpy. Soup helps. Sometimes.' : 'Somebody sang in the mess last night. First time in weeks.',
-      nim: s.flags.mireDrained ? 'The shallows are going quiet.' : 'The water at home is singing again.',
-      pell: `Tension index: ${s.tension} of 10.`,
-    };
-    out.push(after[key] ?? '...');
-  } else out.push('...');
+  const pool = L[key]?.[c];
+  if (pool) out.push(...pick(pool, n));
+  else out.push('...');
   return out;
 }
 
-/** What an AI envoy says when you find them, and what they're leaning toward. */
-export function envoyTalk(sp: Speaker, f: FactionId, s: GameState, me: FactionId, mem: Memory): { lines: string[]; lean: string | null } {
+/** What an AI envoy says when you find them, and which way they are leaning. */
+export function envoyTalk(sp: Speaker, f: FactionId, s: GameState, me: FactionId, mem: Memory): { lines: string[]; lean: OptionId | null } {
   const n = mem.talks[sp] ?? 0;
   mem.talks[sp] = n + 1;
-  const t = s.trust[f][me], k = s.phase.kind, e = era(s);
-  const greet: Partial<Record<Speaker, [string, string]>> = {
-    varga: [`${short(me)}. I've read your file. It's thinner than I'd like.`, 'The Concord wrote half the treaties in this sky. We believe in most of them.'],
-    halloran: ['You\'re standing in my light, envoy.', 'Peace is superiority nobody dares to test. Remember that.'],
-    quill: ['Chairman Quill. Delighted. Probably.', 'Everything has a price. Even this conversation. I\'ll put it on your tab.'],
-    oru: ['Hrrm. You walk loudly, young one.', 'Sit, if you like. We are not in a hurry. We are never in a hurry.'],
-    lumen: ['...we have been watching your light...', '...we remember in centuries. you are a very short song...'],
+  const t = s.trust[f][me];
+  const greet: Partial<Record<Speaker, string>> = {
+    varga: `${short(me)}. Good, I was hoping to catch you before the session. I've read your file. It's thinner than I'd like.`,
+    halloran: 'You\'re standing in my light, envoy. Say what you came to say.',
+    quill: 'Chairman Quill. Delighted, probably. Everything has a price, including this conversation, but I\'ll put it on your tab.',
+    ilse: 'Captain Marr, the Freehold. Make it quick. I\'ve got a shuttle full of angry miners waiting for me to call them back.',
+    tamsin: 'Archivist Reyes. Don\'t mind the notebook. I write everything down. It\'s nothing personal.',
   };
   const lines: string[] = [];
-  if (n === 0) lines.push(greet[sp]![0]);
-  const mood = t >= 2 ? { varga: 'You\'ve been straight with us. I notice.', halloran: 'You\'ve been useful. Don\'t stop.', quill: 'You\'re good for business. High praise.', oru: 'Your song and ours are in tune.', lumen: '...your light is warm to us...' }[sp as 'varga']
-    : t <= -2 ? { varga: 'I haven\'t forgotten what you did.', halloran: 'You\'re on a list. Not a good one.', quill: 'Your credit with us is... poor.', oru: 'We sang your name once. Not again soon.', lumen: '...your light is cold to us now...' }[sp as 'varga'] : null;
-  if (k !== 'explore') { lines.push(n === 0 ? greet[sp]![1] : mood ?? 'The council will meet soon. Everyone is circling.'); return { lines, lean: null }; }
-  const sc = scenarioFor(e);
-  const lean = guessLean(s, f);
-  const label = sc.options.find((o) => o.id === lean)!.label.replace(/\.$/, '').toLowerCase();
-  const view: Record<string, string[]> = {
-    varga: ['We don\'t know what they want. That\'s the problem. That\'s always the problem.', 'Whoever holds the keys holds everyone else\'s safety hostage. Including ours.', 'The Concord needs fuel like everyone. I hate that sentence.', 'If we fire first, we\'re the reason the next war has a name.'],
-    halloran: ['Forty-one hulls over a city. You call it asking. I call it a test.', 'Someone has to hold the trigger. Better a steady hand than a committee.', 'Fuel is fleets. Fleets are peace. Do the arithmetic.', 'Every second we talk, Luna gets closer to dying.'],
-    quill: ['Refugees are expensive. Wars are more expensive. I\'ve run the numbers both ways.', 'Keys are an asset. Assets should be managed. By professionals.', 'Mire\'s brine runs every reactor in the system. Including the one under your feet.', 'It is our moon. It is not our order. I would very much like you to believe that.'],
-    oru: ['Strangers who sing tired songs. We know that song.', 'A sky that can aim will one day fire. The water taught us that.', 'Our water remembers every song ever sung into it. Halcyon wants to drink it.', 'Slow down. The ocean has waited a million years.'],
-    lumen: ['...the Sela are old friends of the dark between stars...', '...a web that sees everything should belong to no one...', '...the swamp-singers are small and their ocean is deep...', '...we have watched many small worlds do this. few remember it after...'],
+  if (n === 0 && greet[sp]) lines.push(greet[sp]!);
+  const mood = t >= 2 ? `You've been straight with ${short(f) === 'ARCHIVE' ? 'the Archive' : 'us'}. I've noticed.` : t <= -2 ? 'I haven\'t forgotten what you did. Don\'t expect me to.' : null;
+  const lean = s.phase.kind === 'explore' ? guessLean(s, f) : null;
+  const d = currentDecision(s);
+  if (!lean || !d) {
+    lines.push(mood ?? (outcomeNo(s.path) === 2 || outcomeNo(s.path) === 4 ? 'I don\'t know what the council can do any more. I\'m going to the chamber anyway.' : 'The council will sit soon. Everyone\'s circling.'));
+    return { lines, lean: null };
+  }
+  const label = optionOf(d, lean).label.toLowerCase();
+  const view: Record<FactionId, Partial<Record<string, string>>> = {
+    concord: { rights: 'Nine cities had marches this week. And every one of those marchers votes.', space: 'Everybody wants to lead humanity into space. Nobody wants to be the first one to say how.', final1: 'Three hundred years of living together, and a handful of people tried to undo it in a single morning.', final3: 'If the territories answer this attack separately, there won\'t be anything left for this council to hold together.' },
+    vanta: { rights: 'That settlement crossed a line. A real one, on a real map. Lines are how my job works.', space: 'My fleet can hold any rock you point at. What I want to know is who\'s pointing.', final1: 'Somebody planned this, and somebody paid for it. I want names.', final3: 'If we look weak now, every territory in the system will test us before the year is out.' },
+    halcyon: { rights: 'The visitors make up eleven percent of my workforce. I\'d rather keep them, and I\'d rather keep them calm.', space: 'Every asteroid in the belt is somebody\'s quarterly target. Mine, mostly.', final1: 'The markets fell eight percent this morning. People always think I\'m joking when I say that.', final3: 'Three trade agreements were suspended this morning. I had lunch plans.' },
+    freehold: { rights: 'That settlement is right next to ours. My people see it every day, and the people deciding this never will.', space: 'The colonies were out here before anyone thought space was worth fighting over.', final1: 'They\'re saying the attackers came from the colonies. Some of them did. That doesn\'t mean all of us did.', final3: 'The Freehold border is the closest one to the attack. Whatever happens next, it happens to us first.' },
+    archive: { rights: 'Every civilization in the record has faced this question. Most of them got it wrong.', space: 'The records are clear about what races like this tend to become.', final1: 'Three hundred years of shared history. I have all of it. I never thought I\'d be reading it as evidence.', final3: 'The agreements between the territories were built to last. I helped draft some of them. They\'re failing anyway.' },
   };
-  lines.push(view[sp][e - 1]);
-  const voice: Record<string, string> = {
-    varga: `Between us? I'm inclined to ${label}. Unless someone gives me a reason not to.`,
-    halloran: `I'll ${label}. Anyone who disagrees can explain it to my fleet.`,
-    quill: `My board would like me to ${label}. My board is very persuasive.`,
-    oru: `The water tells us to ${label}. The water is usually right.`,
-    lumen: `...many of us lean to ${label}. not all of us...`,
+  const k = d;
+  const v = view[f][k];
+  if (v) lines.push(v);
+  const voice: Record<FactionId, string> = {
+    concord: `Between us? I'm leaning towards "${label}". Unless someone gives me a good reason not to.`,
+    vanta: `I'll vote "${label}". Anyone who disagrees can explain it to my fleet.`,
+    halcyon: `My board would like me to vote "${label}". My board is very persuasive.`,
+    freehold: `The colonies want "${label}". I haven't heard anything yet that changes my mind.`,
+    archive: `My notes point towards "${label}". I could be wrong. I'd like to be told how.`,
   };
-  lines.push(voice[sp]);
+  lines.push(voice[f]);
   if (mood) lines.push(mood);
   return { lines, lean };
 }
+
+/** Who stands where in the chamber, by seat. */
+export const WALKER_OF = (f: FactionId) => ENVOY_OF[f] as WalkerId;
 
 // ---------------------------------------------------------------------------- things aboard
 
@@ -228,41 +241,55 @@ export type SpotUse =
   | { kind: 'seat' } | { kind: 'tamper' } | { kind: 'intercept' } | { kind: 'telescope' };
 
 export function useSpot(area: string, id: string, s: GameState, me: FactionId, priv: PrivateView | null): SpotUse {
-  const T = (title: string, ...lines: string[]): SpotUse => ({ kind: 'text', title, lines });
-  const e = era(s), k = s.phase.kind, last = s.outcomes[s.outcomes.length - 1];
+  const T = (title: string, ...lines: string[]): SpotUse => ({ kind: 'text', title, lines: lines.filter(Boolean) });
+  const k = s.phase.kind, c = ctxOf(s), d = currentDecision(s);
+  const scheming = k === 'explore' && !!d;
+  const year = stepOf(s) === 3 ? 2550 : stepOf(s) === 2 ? 2250 : 2240;
+  const record = s.outcomes.map((o) => `${DECISIONS[o.decision].year} · ${DECISIONS[o.decision].title}: the council voted to ${optionOf(o.decision, o.result).label.toLowerCase()}.`);
   switch (`${area}.${id}`) {
-    case 'council.seat': return k === 'explore' ? { kind: 'seat' } : T('YOUR SEAT', `${FACTIONS[me].name}, carved into the armrest.`, 'The chamber is quiet between sessions.');
-    case 'engineering.relay': return k === 'explore' && !priv?.used.includes('tamper') ? { kind: 'tamper' } : T('COUNCIL RELAY', 'Every vote cast in the chamber runs through this cabinet to the Lattice.', priv?.used.includes('tamper') ? 'The panel you opened has been screwed shut again.' : 'The access panel is sealed between sessions.');
-    case 'bridge.comms': return k === 'explore' && !priv?.used.includes('intercept') ? { kind: 'intercept' } : T('COMMS ARRAY', 'Every power\'s traffic home passes through here, encrypted. Mostly.', priv?.used.includes('intercept') ? 'Someone has changed the keys since you were last here.' : 'The array is quiet.');
-    case 'observatory.telescope': return e ? { kind: 'telescope' } : T('TELESCOPE', 'Jupiter fills the eyepiece. Somewhere in its shadow, something is moving.');
-    case 'concourse.plaque': return T('DEDICATION', 'THE ARK ELYSIUM. Neutral ground for all who share this sky.', 'Below it, someone has scratched: "for now".');
-    case 'concourse.notices': return last
-      ? T('NOTICE BOARD · LATEST', ...FACTION_IDS.filter((f) => last.news[f]).slice(0, 3).map((f) => `${short(f)} NEWS: "${last.news[f]}"`))
-      : T('NOTICE BOARD', 'Welcome, envoys. The council convenes in the main chamber. Soup in the crew mess. (Dov)', 'LOST: one gold pen. Sentimental value. Reward. (Q.)');
-    case 'concourse.archive': {
-      const lines = s.outcomes.length ? s.outcomes.map((o) => `${scenarioFor(o.era).year} · ${scenarioFor(o.era).title}: ${o.shipNote}`) : ['No decisions recorded yet this decade.'];
-      return T('COUNCIL ARCHIVE', ...lines);
-    }
-    case 'bridge.helm': return T('HELM', `Holding station. Tension index ${s.tension}/10.`, s.lattice === 'held' ? `Course data shared with ${short(s.latticeHolder!)}, by order.` : s.lattice === 'dark' ? 'Guidance offline. Manual flight only.' : 'Lattice guidance nominal.');
-    case 'bridge.log': return T('CAPTAIN\'S LOG', ...[
-      'Day 1. The envoys arrived. Varga brought paperwork. Halloran brought a bodyguard. Oru brought a bucket.',
-      ...s.outcomes.map((o) => o.shipNote),
-    ]);
-    case 'council.rose': return T('THE ROSE WINDOW', 'Five petals, five powers.', 'One petal is a slightly different colour. Nobody agrees which.');
-    case 'observatory.bench': return T('THE BENCH', 'You sit. The planet turns. For a moment nothing needs deciding.');
-    case 'lower.hatch': return T('SHUTTLE BAY', 'Sealed during council sessions.', s.flags.selaSettled ? 'A Sela shuttle is docked inside, humming softly.' : 'Someone left a sticker: "HOME IS WHERE THE AIR IS".');
-    case 'lower.mural': return T('THE MURAL', 'Two worlds painted hand in hand: Terra and Mire.', s.harm > 1 ? 'Someone has painted a crack through it.' : 'The paint is still fresh.');
-    case 'quarters.bunk': return T('YOUR BUNK', 'Narrow. Clean. The pillow has the ship\'s crest on it.');
-    case 'quarters.mess': return T('MESS TABLE', 'A pot of soup that is never quite empty.', s.tension >= 6 ? 'Half the bowls are untouched.' : 'Someone has carved five initials into the table.');
+    case 'council.seat': return k === 'explore' ? { kind: 'seat' } : T('YOUR SEAT', `${FACTIONS[me].name}, carved into the armrest.`);
+    case 'engineering.relay': return scheming && !priv?.used.includes('tamper') ? { kind: 'tamper' } : T('COUNCIL RELAY', 'Every vote cast in the chamber runs through this cabinet.', priv?.used.includes('tamper') ? 'The panel you opened has been screwed shut again.' : 'The access panel is sealed.');
+    case 'bridge.comms': return scheming && !priv?.used.includes('intercept') ? { kind: 'intercept' } : T('COMMS ARRAY', 'Every faction\'s traffic home passes through here, encrypted. Mostly.', priv?.used.includes('intercept') ? 'Someone has changed the keys since you were last here.' : '');
+    case 'observatory.telescope': return stepOf(s) > 1 ? { kind: 'telescope' } : T('TELESCOPE', 'Thirty-one grown hulls, holding just outside the markers.');
+    case 'concourse.plaque': return T('DEDICATION', 'THE ARK ELYSIUM. Neutral ground at the edge of human space.', c === 'O2' || c === 'O4' ? 'Someone has scratched underneath it: "still?"' : 'Someone has scratched underneath it: "for now".');
+    case 'concourse.notices': return T(`NOTICE BOARD · ${year}`, ...({
+      '2A': ['WELCOME, NEW CREW. Translation lenses are available from the quartermaster. (Dov)', 'Handwritten, half torn off: "SEND THEM BA—"'],
+      '2B': ['FACTION TEAMS: please keep to your assigned decks. (Pell)', 'A Halcyon advert: "THE BELT IS OPEN FOR BUSINESS. YOURS, IF YOU\'RE QUICK."'],
+      O1: ['MIXED-CREW SOCIAL, THURSDAY. (Cancelled.)', 'A printed flyer: "WHO ARE WE NOW? ASK YOURSELF." There\'s a boot print on it.'],
+      O2: ['ALL CREW: REMAIN ABOARD UNTIL FURTHER NOTICE. (KITE)', 'Someone has pinned up a list of names. You don\'t read it all the way to the end.'],
+      O3: ['TERRITORIAL TRAVEL PERMITS ARE NOW REQUIRED FOR ALL SHORE LEAVE.', 'Underneath, in pencil: "since when?"'],
+      O4: ['ALL CREW: REMAIN ABOARD UNTIL FURTHER NOTICE. (KITE)', 'Someone has pinned up a list of names. You don\'t read it all the way to the end.'],
+      '': ['The council convenes in the main chamber. Soup in the crew mess. (Dov)'],
+    } as Record<Ctx, string[]>)[c]);
+    case 'concourse.archive': return T('COUNCIL ARCHIVE', ...(record.length ? record : ['No decisions recorded yet.']));
+    case 'bridge.helm': return T('HELM', c === '2B' || c === 'O3' ? 'Holding station on the border. Four faction patrols on the plot, all keeping their distance.' : c === 'O2' || c === 'O4' ? 'Holding station. Alien warships on the plot. They haven\'t hailed us.' : 'Holding station on the border. Traffic in and out of human space is heavy and normal.');
+    case 'bridge.log': return T('CAPTAIN\'S LOG', 'Day 1, 2240. The envoys arrived. Varga brought paperwork, Halloran brought a bodyguard and Quill brought a lawyer.', ...record);
+    case 'council.rose': return T('THE ROSE WINDOW', 'Five petals for five factions.', aliensAboard(c) ? 'Somebody has added a sixth petal in paint. It\'s been there long enough that nobody remembers who did it.' : 'One petal is a slightly different colour. Nobody agrees which one.');
+    case 'observatory.bench': return T('THE BENCH', 'You sit. Space goes on doing what it does. For a moment nothing needs deciding.');
+    case 'lower.hatch': return T('SHUTTLE BAY', aliensAboard(c) ? 'A visitor shuttle is docked inside, humming softly. Its hull is warm to the touch.' : 'Four faction shuttles are docked inside, parked as far from each other as the bay allows.');
+    case 'lower.mural': return T('THE MURAL', ...({
+      '2A': ['A painting of human and visitor hands, reaching for each other. It\'s been finished recently. Somebody has already scrawled over one corner of it.'],
+      '2B': ['A painted map of human space, with five colours fighting over the edges.'],
+      O1: ['Three hundred years of hands, painted over and over each other. You can\'t tell any more which ones are human.'],
+      O2: ['The mural has been painted over in grey. Through the grey, you can still see the outline of a hand.'],
+      O3: ['A map of the territories. Somebody has scratched out the lines between them.'],
+      O4: ['The mural has been painted over in grey. Through the grey, you can still see the outline of a hand.'],
+      '': ['Blank. The paint is fresh.'],
+    } as Record<Ctx, string[]>)[c]);
+    case 'quarters.bunk': return T('YOUR BUNK', 'It\'s narrow and clean, and the pillow has the ship\'s crest on it.');
+    case 'quarters.mess': return T('MESS TABLE', 'A pot of soup that never seems to get any emptier.', c === 'O2' || c === 'O4' ? 'Half the bowls are untouched.' : 'Someone has carved five initials into the table. Somebody else has added a sixth.');
     case 'quarters.letters': {
-      const ag = priv ? AGENDAS[priv.agenda] : null;
-      return T(`MESSAGES · FROM ${FACTIONS[me].home.toUpperCase()}`, ...(ag ? [`SEALED ORDERS: "${ag.title}." ${ag.brief}`] : []), ...(priv?.intel ?? []).map((i) => `NOTE: ${i}`), s.tension >= 7 ? '"People are stockpiling. Is it going to happen? Tell us if it\'s going to happen."' : last ? `"Everyone here is talking about the vote. ${last.news[me] ?? ''}"` : '"Do us proud. And come home."');
+      const ob = priv ? OBJECTIVES[priv.objective] : null;
+      return T(`MESSAGES · FROM ${FACTIONS[me].home.toUpperCase()}`, ob ? `SEALED ORDERS: "${ob.title}." ${ob.brief}` : '', ...(priv?.intel ?? []).map((i) => `NOTE: ${i}`));
     }
-    case 'engineering.reactor': return T(`REACTOR · ${s.flags.mireDrained ? 'FUEL: ABUNDANT' : e >= 3 ? 'FUEL: RATIONED' : 'FUEL: NOMINAL'}`, 'It hums at a pitch you feel in your teeth.');
-    case 'engineering.desk': return T('WORKBENCH', 'Bram\'s bench. A half-built music box, three spanners and a cold cup of tea.');
-    case 'garden.window': return T('THE ROUND WINDOW', 'Through it, Mire is a green-blue smudge.', s.flags.mireDrained ? 'It looks paler than it used to.' : 'It looks like it\'s humming.');
-    case 'garden.seedlings': return T('SEED TRAYS', s.flags.selaSettled ? 'Blue Sela seedlings, sprouting in neat rows.' : 'Seed trays. Labelled in three alphabets.');
-    case 'garden.pond': return T('THE STILL POOL', 'Mire water. If you listen, it almost sings.', s.flags.mireDrained ? 'Tonight it is silent.' : '');
+    case 'engineering.reactor': return T('REACTOR', 'It hums at a pitch you can feel in your teeth.');
+    case 'engineering.desk': return T('WORKBENCH', 'Bram\'s bench. A half-built music box, three spanners and a cup of tea that went cold a long time ago.');
+    case 'garden.window': return T('THE ROUND WINDOW', c === '2B' || c === 'O3' ? 'Out there are the worlds everyone is claiming. Up close they just look like rocks.' : 'Earth, small and blue. Somewhere down there, people are deciding what to think of all this.');
+    case 'garden.seedlings': return T('SEED TRAYS', aliensAboard(c) ? 'Human seedlings and visitor seedlings, sharing one tray. The visitor ones lean towards the human ones.' : 'Seed trays, labelled in five factions\' handwriting.');
+    case 'garden.pond': return T('THE STILL POOL', 'If you look into it for long enough, your reflection looks back.');
   }
   return T('...', 'Nothing more to see here.');
 }
+
+/** The situation, as the telescope shows it (replays the time-jump beats). */
+export const telescopeBeats = (s: GameState) => jumpBeats(s, stepOf(s)).map((b) => ({ ...b, title: undefined }));

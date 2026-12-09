@@ -1,5 +1,5 @@
-import { mireHD } from '../art/ink/mire';
-import { europaHD, exteriorHD, galaxyHD, launchHD, orbitHD } from '../art/ink/space';
+import { arrivalHD, cityHD, frontierHD } from '../art/ink/contact';
+import { exteriorHD, galaxyHD } from '../art/ink/space';
 import type { Stage } from '../engine/stage';
 import { ALL_WALKERS } from '../world/assets';
 import { CouncilShot } from '../world/councilShot';
@@ -8,18 +8,18 @@ import { TitleScene } from '../world/title';
 
 /**
  * Developer previews (not part of the game):
- *   ?scene=europa|orbit|mire|launch|galaxy|exterior|closeup|title|shot   one scene
+ *   ?scene=arrival|city|frontier[:mode]|galaxy|exterior|closeup|title|shot   one scene
  *   ?ship=<area>[&x=<px>]                                                 walk a room with the whole cast standing in it
  */
 export function previewScene(stage: Stage, name: string) {
   const [id, arg] = name.split(':');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const scenes: Record<string, () => any> = {
-    galaxy: galaxyHD, exterior: exteriorHD, mire: mireHD, title: () => new TitleScene(),
-    europa: () => { const s = europaHD(); s.p.fleet = 0.5; return s; },
-    orbit: () => { const s = orbitHD(); if (arg) s.p.lattice = arg; return s; },
-    launch: () => { const s = launchHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
-    closeup: () => { const s = new CouncilShot(true); s.view = europaHD(); if (arg) s.p.focus = { who: arg as never, mood: 'neutral', talking: false, since: 0 }; return s; },
+    galaxy: galaxyHD, exterior: exteriorHD, title: () => new TitleScene(),
+    arrival: () => { const s = arrivalHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    city: () => { const s = cityHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    frontier: () => { const s = frontierHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    closeup: () => { const s = new CouncilShot(true); s.view = cityHD(); if (arg) s.p.focus = { who: arg as never, mood: 'neutral', talking: false, since: 0 }; return s; },
     shot: () => { const s = new CouncilShot(); s.me = 'concord'; if (arg) s.shot = arg as CouncilShot['shot']; return s; },
   };
   void stage.show((scenes[id] ?? scenes.galaxy)(), 'cut');

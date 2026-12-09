@@ -11,10 +11,6 @@ export function rand(s: { rng: number }): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-export function pick<T>(s: { rng: number }, xs: readonly T[]): T {
-  return xs[Math.floor(rand(s) * xs.length)];
-}
-
 export function trust(s: GameState, a: FactionId, b: FactionId, d: number, mutual = false) {
   if (a === b) return;
   s.trust[a][b] = clamp(s.trust[a][b] + d, -5, 5);
@@ -25,8 +21,6 @@ export function trust(s: GameState, a: FactionId, b: FactionId, d: number, mutua
 export function reputation(s: GameState, f: FactionId, d: number) {
   for (const o of FACTION_IDS) if (o !== f) trust(s, o, f, d);
 }
-
-export const tension = (s: GameState, d: number) => { s.tension = clamp(s.tension + d, 0, 10); };
 
 export function deed(s: GameState, f: FactionId, d: string) {
   if (!s.deeds[f].includes(d)) s.deeds[f].push(d);

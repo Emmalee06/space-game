@@ -1,102 +1,97 @@
 import { FACTIONS } from './factions';
-import { scenarioFor } from './scenarios';
-import type { FactionId, GameState } from './types';
+import { OBJECTIVES } from './objectives';
+import { DECISIONS } from './story';
+import type { DecisionId, FactionId, GameState, OptionId } from './types';
 import { rand } from './util';
 
 /**
- * AI envoys for empty seats. Each votes from its power's personality, its
- * secret agenda and how it feels about the others, with a dash of noise. They
- * play by the same rules as people: they never see anyone's vote.
+ * AI envoys for empty seats. Each votes from its faction's personality, its
+ * sealed orders and how it feels about the others, with a dash of noise. They
+ * play by the same rules as people: they never see anyone's vote. They can be
+ * argued round, in person or in the chat, and they can break their word.
  */
 
-/** How much an agenda pushes an option in a scenario. */
-const AGENDA_PULL: Record<string, Partial<Record<string, number>>> = {
-  shelter: { welcome: 1.2, intercept: -1 },
-  border: { intercept: 0.8, identify: 0.5, welcome: -1 },
-  keys: { claim: 1.4, share: -0.5 },
-  commons: { share: 1.2, claim: -0.8 },
-  blind: { burn: 1.3, dark: 1 },
-  pumps: { drill: 1.4, protect: -0.6 },
-  shallows: { protect: 1.2, ask: 0.6, drill: -1.5 },
-  nobody: { intercept: -1, strike: -1.2, call: 0.8, welcome: 0.3 },
-  example: { intercept: 0.9, strike: 1.1 },
-};
-
-/** What an AI power would vote for in the current scenario. */
-export function aiChoice(s: GameState, f: FactionId, era: number): string {
+/** What an AI faction would vote for in a decision. */
+export function aiChoice(s: GameState, f: FactionId, d: DecisionId): OptionId {
   const p = FACTIONS[f].ai;
-  const pull = AGENDA_PULL[s.secret.agendas[f]] ?? {};
-  const score: Record<string, number> = {};
-  const n = () => rand(s) * 0.6;
-  switch (era) {
-    case 1:
-      score.welcome = p.care + p.openness * 0.5 + n();
-      score.intercept = p.aggression * 1.3 + n();
-      score.identify = 0.55 + n();
-      score.ignore = 0.25 + (1 - p.openness) * 0.3 + n();
+  const n = () => rand(s) * 0.5;
+  const score: Partial<Record<OptionId, number>> = {};
+  switch (d) {
+    case 'contact':
+      score.accept = p.care * 0.8 + p.openness * 0.9 + n();
+      score.reject = p.aggression * 1.1 + (1 - p.openness) * 0.5 + n();
       break;
-    case 2:
-      score.claim = p.aggression * 0.9 + p.greed * 0.4 + n();
-      score.share = p.openness * 0.9 + p.care * 0.2 + n();
-      score.burn = p.care * 0.6 - p.aggression * 0.3 + n();
-      score.abstain = 0.3 + n();
+    case 'rights':
+      score.equal = p.care + p.openness * 0.5 + n();
+      score.control = p.aggression * 0.9 + p.greed * 0.4 + n();
       break;
-    case 3:
-      score.drill = f === 'mirrow' ? -9 : p.greed * 1.1 + (f === 'halcyon' ? 1 : 0) - p.care * 0.5 + n();
-      score.protect = f === 'mirrow' ? 3 : p.care + s.trust[f].mirrow * 0.15 + n();
-      score.ask = p.openness * 0.7 + p.care * 0.3 + n();
-      score.abstain = 0.3 + n();
+    case 'space':
+      score.cooperate = p.openness * 0.8 + p.care * 0.6 + n();
+      score.compete = p.aggression * 0.9 + p.greed * 0.6 + n();
       break;
     default:
-      score.strike = p.aggression * 1.2 + s.tension * 0.06 - p.care * 0.3 + (f === 'halcyon' ? -9 : 0) + n();
-      score.call = p.openness + (s.trust[f].halcyon > 0 ? 0.3 : 0) + (f === 'halcyon' ? 3 : 0) + n();
-      score.wait = 0.4 + n();
-      score.dark = p.care * 0.6 + n() - 0.2;
+      score.punish = p.aggression * 0.6 + p.care * 0.5 + n();
+      score.peace = p.openness * 0.5 + (1 - p.aggression) * 0.6 + n();
   }
-  for (const k of Object.keys(score)) score[k] += pull[k] ?? 0;
-  return Object.entries(score).sort((a, b) => b[1] - a[1])[0][0];
+  const ob = OBJECTIVES[s.secret.objectives[f]];
+  if (ob?.wants?.decisions.includes(d)) score[ob.wants.option] = (score[ob.wants.option] ?? 0) + 1.2;
+  // Orders about an earlier choice colour the later ones: whoever wanted the door shut wants control after.
+  if (d === 'rights' && ob?.id === 'border') score.control = (score.control ?? 0) + 0.5;
+  if (d === 'rights' && ob?.id === 'welcome') score.equal = (score.equal ?? 0) + 0.5;
+  return (Object.entries(score) as [OptionId, number][]).sort((a, b) => b[1] - a[1])[0][0];
 }
 
-/** Will an AI power pledge its vote to `choice` alongside `with_`? */
-export function aiAccepts(s: GameState, f: FactionId, with_: FactionId, choice: string): boolean {
+const otherOption = (d: DecisionId, o: OptionId) => DECISIONS[d].options.find((x) => x.id !== o)!.id;
+
+/** Will an AI faction pledge its vote to `choice` alongside `with_`? */
+export function aiAccepts(s: GameState, f: FactionId, with_: FactionId, choice: OptionId): boolean {
   const p = FACTIONS[f].ai;
-  const lean = s.secret.leans[f];
-  if (lean === choice) return rand(s) < 0.9;
-  const never = (f === 'mirrow' && choice === 'drill') || (f === 'halcyon' && choice === 'strike');
-  if (never) return false;
-  return rand(s) < Math.max(0.05, Math.min(0.7, 0.12 + p.openness * 0.3 + s.trust[f][with_] * 0.08));
+  if (s.secret.leans[f] === choice) return rand(s) < 0.9;
+  const ob = OBJECTIVES[s.secret.objectives[f]];
+  if (ob?.wants?.option && ob.wants.option !== choice && DECISIONS[ob.wants.decisions[0]].options.some((o) => o.id === choice)) {
+    // It would mean voting against its own orders. Unless it plans to break its word anyway.
+    return ob.id === 'knife' || rand(s) < 0.05;
+  }
+  return rand(s) < Math.max(0.05, Math.min(0.7, 0.15 + p.openness * 0.3 + s.trust[f][with_] * 0.08)) || s.secret.objectives[f] === 'knife';
 }
 
-/** Will an AI power break its pledge when the vote comes? */
-export function aiBetrays(s: GameState, f: FactionId, with_: FactionId, choice: string): boolean {
+/** Will an AI faction break its pledge when the vote comes? */
+export function aiBetrays(s: GameState, f: FactionId, with_: FactionId, choice: OptionId): boolean {
   const p = FACTIONS[f].ai;
-  const agenda = s.secret.agendas[f];
-  if (agenda === 'knife' && !s.deeds[f].includes('broke a pledge')) return rand(s) < 0.75;
-  if (agenda === 'friends') return false;
-  const lean = s.secret.leans[f];
-  if (lean === choice) return rand(s) < 0.03;
+  const ob = s.secret.objectives[f];
+  if (ob === 'knife' && !s.deeds[f].includes('broke a pledge')) return rand(s) < 0.75;
+  if (ob === 'friends') return false;
+  if (s.secret.leans[f] === choice) return rand(s) < 0.03;
   return rand(s) < Math.max(0, p.aggression * 0.35 + p.greed * 0.25 - s.trust[f][with_] * 0.06);
 }
 
-/** Can an AI envoy be talked round on its vote? */
-export function aiPersuaded(s: GameState, target: FactionId, by: FactionId, choice: string): boolean {
-  const p = FACTIONS[target].ai;
-  const never = (target === 'mirrow' && choice === 'drill') || (target === 'halcyon' && choice === 'strike');
-  if (never) return false;
+/** Can an AI envoy be talked round, face to face? */
+export function aiPersuaded(s: GameState, target: FactionId, by: FactionId, d: DecisionId, choice: OptionId): boolean {
   if (s.secret.leans[target] === choice) return true;
-  const chance = Math.max(0.08, Math.min(0.85, 0.2 + p.openness * 0.4 + s.trust[target][by] * 0.09 - p.aggression * 0.1));
+  const p = FACTIONS[target].ai;
+  const ob = OBJECTIVES[s.secret.objectives[target]];
+  const against = !!ob?.wants?.decisions.includes(d) && ob.wants.option !== choice;
+  const chance = Math.max(0.08, Math.min(0.85, 0.25 + p.openness * 0.4 + s.trust[target][by] * 0.09 - p.aggression * 0.1 - (against ? 0.3 : 0)));
   return rand(s) < chance;
 }
 
-/** What an AI envoy says when the council opens (it states its position; it may still change). */
-export function aiStatementText(f: FactionId, choice: string, era: number): string {
-  const label = scenarioFor(era).options.find((o) => o.id === choice)!.label.replace(/\.$/, '').toLowerCase();
-  const voice: Record<FactionId, string> = {
-    concord: `The Concord's position is simple. We should ${label}. I'd like that in the minutes.`,
-    vanta: `Vanta will ${label}. Anyone who disagrees can explain it to my fleet.`,
-    halcyon: `My board would like us to ${label}. My board is very persuasive.`,
-    mirrow: `The water tells us to ${label}. The water is usually right.`,
-    drift: `Our many minds lean to ${label}. Not all of us. Most.`,
+/** Is an AI envoy swayed by what someone argues in the chat? (Weaker than asking in person.) */
+export function aiSwayedByChat(s: GameState, target: FactionId, by: FactionId, d: DecisionId, choice: OptionId): boolean {
+  if (s.secret.leans[target] === choice) return false;
+  const p = FACTIONS[target].ai;
+  const ob = OBJECTIVES[s.secret.objectives[target]];
+  if (ob?.wants?.decisions.includes(d) && ob.wants.option === otherOption(d, choice)) return rand(s) < 0.04;
+  return rand(s) < Math.max(0.04, Math.min(0.5, 0.1 + p.openness * 0.25 + s.trust[target][by] * 0.07 - p.aggression * 0.1));
+}
+
+/** What an AI envoy says aboard when someone argues a position in the chat. */
+export function aiChatReply(f: FactionId, agrees: boolean, swayed: boolean, speaker: string): string {
+  const R: Record<FactionId, [string, string, string]> = {
+    concord: [`${speaker} is right, and I\'ll say so in the chamber.`, `I hear you, ${speaker}. All right. You\'ve moved me.`, `With respect, ${speaker}, no. I\'ve read the reports too.`],
+    vanta: [`For once I agree with ${speaker}. Don\'t get used to it.`, `...Fine. ${speaker} makes a fair point. I\'ll reconsider.`, `${speaker} hasn\'t had to bury anyone yet. It shows.`],
+    halcyon: [`${speaker} speaks my language. Profitably.`, `${speaker}, you\'ve sold me. That doesn\'t happen often.`, `${speaker}, I\'ve run those numbers. They don\'t work.`],
+    freehold: [`What ${speaker} said. The colonies agree.`, `Huh. Fair enough, ${speaker}. I\'m coming round.`, `Easy for you to say, ${speaker}. You don\'t live out on the edge.`],
+    archive: [`${speaker}\'s argument matches the record. I agree.`, `That\'s a good point, ${speaker}. I\'ve changed my mind, and I\'ll note that I did.`, `${speaker}, the evidence doesn\'t support that. I\'m sorry.`],
   };
-  return voice[f];
+  return R[f][agrees ? 0 : swayed ? 1 : 2];
 }

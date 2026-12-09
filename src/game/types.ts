@@ -1,24 +1,29 @@
 /**
  * ELYSIUM game model. Pure, JSON-serialisable, deterministic.
  *
- * Elysium is a short scenario game, not a strategy game: there are no maps,
- * territories, resources or timers. Four connected scenarios each pose one
- * dilemma about the central question:
+ * FIRST CONTACT. A five-minute story told as a decision tree:
  *
- *   "How can we keep space peaceful when countries depend on it for
- *    military and national security?"
+ *   2240  SCENARIO 1  The arrival          → accept | reject the aliens
+ *   2250  SCENARIO 2  Ten years later
+ *           A (accepted)  how do we live together?      → equal rights | human control
+ *           B (rejected)  how do factions take space?   → cooperate | compete
+ *   2550  SCENARIO 3  Three hundred years later
+ *           Outcome 1 (equal)     final crisis → punish | protect the peace
+ *           Outcome 2 (control)   final crisis → UNRESOLVED (no choice written yet)
+ *           Outcome 3 (cooperate) final crisis → punish | protect the peace
+ *           Outcome 4 (compete)   final crisis → UNRESOLVED (no choice written yet)
  *
- * Each scenario runs:  EXPLORE (walk the ship, talk, ally, scheme)
- *                   →  COUNCIL (deliberate, then a secret vote)
- *                   →  CONSEQUENCE (what everyone's choices did)
+ * Five human factions keep envoys aboard the ark Elysium. Players walk the
+ * ship, talk (typed chat feeds the rules: what you say publicly is your
+ * stance), pledge votes, sabotage, and vote in secret in the council. Every
+ * act moves INFLUENCE; whoever holds the most at the end has won.
  *
  * The host's browser runs these rules and broadcasts the public view; each
- * player also receives a private view (their agenda, their alliances, what
- * they have learned). Nothing in src/game touches the DOM.
+ * player also receives a private view. Nothing in src/game touches the DOM.
  */
 
-export type FactionId = 'concord' | 'mirrow' | 'vanta' | 'halcyon' | 'drift';
-export const FACTION_IDS: FactionId[] = ['concord', 'mirrow', 'vanta', 'halcyon', 'drift'];
+export type FactionId = 'concord' | 'vanta' | 'halcyon' | 'freehold' | 'archive';
+export const FACTION_IDS: FactionId[] = ['concord', 'vanta', 'halcyon', 'freehold', 'archive'];
 
 export interface Seat {
   faction: FactionId;
@@ -27,118 +32,132 @@ export interface Seat {
   name: string;
 }
 
+/** Steps of the story: 1 = 2240, 2 = 2250, 3 = 2550. */
+export type Step = 1 | 2 | 3;
+
 export type Phase =
   | { kind: 'lobby' }
+  /** 2240: the arrival cinematic and your sealed orders. Ends when every player is ready. */
   | { kind: 'intro' }
-  /** Walk the ship, discuss, form alliances, scheme. Ends when every player has taken their seat. */
-  | { kind: 'explore'; era: number }
-  /** The council in session: statements, then a secret vote. Ends when every player has voted. */
-  | { kind: 'council'; era: number }
-  /** The reveal and what it caused. Ends when every player is ready. */
-  | { kind: 'consequence'; era: number }
-  /** A thousand years later, and how history remembers everyone. */
-  | { kind: 'epilogue' };
+  /** Walk the ship, talk, ally, scheme. Ends when every player has taken their council seat. */
+  | { kind: 'explore'; step: Step }
+  /** The council in session, then a secret vote. Ends when every player has voted (or, with no decision written, is ready). */
+  | { kind: 'council'; step: Step }
+  /** Votes revealed, influence moves, the consequence plays. Ends when every player is ready. */
+  | { kind: 'reveal'; step: Step }
+  /** The ending, and who holds the most influence. */
+  | { kind: 'ending' };
 
-export type LatticeState = 'kite' | 'held' | 'web' | 'dark' | 'contested';
+export type DecisionId = 'contact' | 'rights' | 'space' | 'final1' | 'final3';
+export type OptionId = 'accept' | 'reject' | 'equal' | 'control' | 'cooperate' | 'compete' | 'punish' | 'peace';
 
-export type Speaker = 'kite' | 'oru' | 'halloran' | 'quill' | 'lumen' | 'varga' | 'sela';
+/** The path taken through the decision tree. */
+export interface Path { contact?: 'accept' | 'reject'; second?: 'equal' | 'control' | 'cooperate' | 'compete'; final?: 'punish' | 'peace' }
+
+export type Speaker =
+  | 'kite' | 'varga' | 'halloran' | 'quill' | 'ilse' | 'tamsin'
+  | 'lumen' | 'oru' | 'nim' | 'sela'
+  | 'bram' | 'dov' | 'pell';
 /** A line of dialogue produced by the rules, rendered by the UI. */
 export type Line = { who: Speaker; text: string };
 
 /** Something said aloud in the council chamber (public). */
 export interface Statement {
-  era: number;
+  step: Step;
   by: FactionId;
-  kind: 'back' | 'oppose' | 'distrust' | 'vouch' | 'plead';
-  option?: string;
+  kind: 'back' | 'vouch' | 'distrust';
+  option?: OptionId;
   target?: FactionId;
   text: string;
 }
 
-/** A pledge between two powers to vote the same way in one council. */
+/** A public position, taken in chat or in the chamber. The last one before the vote is what you are held to. */
+export interface Stance { step: Step; by: FactionId; option: OptionId; via: 'chat' | 'council' | 'aside' }
+
+/** Something an AI envoy said aloud aboard (shown in the chat log like a player's message). */
+export interface FeedLine { id: number; step: Step; by: FactionId; text: string; to?: FactionId }
+
+/** One change in influence, with the reason everyone sees. */
+export interface Influence { step: Step; f: FactionId; d: number; why: string }
+
+/** A pledge between two factions to vote the same way in one council. */
 export interface Alliance {
   id: string;
-  era: number;
+  step: Step;
   from: FactionId;
   to: FactionId;
-  /** The option both pledge to vote for. */
-  choice: string;
+  choice: OptionId;
   status: 'offered' | 'sealed' | 'declined' | 'kept' | 'broken';
-  /** Who broke it (when broken). */
   breakers?: FactionId[];
 }
 
 /** What a council's vote did (public once revealed). */
 export interface Outcome {
-  era: number;
-  /** The vote that counted for each power (a jammed vote counts as the scenario's fallback). */
-  choices: Record<FactionId, string>;
-  /** Powers whose vote was tampered with and never arrived. */
+  step: Step;
+  decision: DecisionId;
+  /** Each faction's counted vote; null when it never arrived (relay sabotage). */
+  votes: Record<FactionId, OptionId | null>;
+  tally: Partial<Record<OptionId, number>>;
+  result: OptionId;
+  /** The vote was tied and the side holding more influence carried it. */
+  tieBroken: boolean;
   jammed: FactionId[];
-  /** Alliances of this council, with whether they held. */
+  /** Saboteurs who were seen. */
+  caught: FactionId[];
+  /** Said one thing in public, voted the other. */
+  twoFaced: FactionId[];
   alliances: Alliance[];
-  /** Scene action to play (e.g. 'europa:intercept'). */
-  act: string;
-  lines: Line[];
-  /** The same outcome, reported by each power's media. */
-  news: Partial<Record<FactionId, string>>;
-  /** How the ship itself changes. */
-  shipNote: string;
 }
 
 /** Hidden information. Only the host ever holds it. */
 export interface Secrets {
-  votes: Partial<Record<FactionId, string>>;
-  /** What each AI power currently intends to vote (lobbying can change it). */
-  leans: Partial<Record<FactionId, string>>;
-  agendas: Record<FactionId, string>;
+  votes: Partial<Record<FactionId, OptionId>>;
+  /** What each AI faction currently intends to vote (lobbying, chat and pledges can change it). */
+  leans: Partial<Record<FactionId, OptionId>>;
+  objectives: Record<FactionId, string>;
   alliances: Alliance[];
-  /** Tampering: target → saboteur, this council only. */
+  /** This council's relay tampering: target → saboteur. */
   tamper: Partial<Record<FactionId, FactionId>>;
-  /** Every tamper ever, for the final reveal. */
-  tamperLog: { era: number; by: FactionId; target: FactionId }[];
-  /** What each power has learned privately. */
+  tamperLog: { step: Step; by: FactionId; target: FactionId; caught: boolean }[];
   intel: Record<FactionId, string[]>;
-  /** One-use tools each power has spent. */
   used: Record<FactionId, ('tamper' | 'intercept')[]>;
-  /** Lobbying results: `${era}:${by}:${target}` → success. */
+  /** Lobbying in person: `${step}:${by}:${target}` → success. */
   lobby: Record<string, boolean>;
+  /** Won over (in person or by chat): `${step}:${by}:${target}` → the option; '' = heard it, unmoved. */
+  sway: Record<string, OptionId | ''>;
+  /** Influence nobody sees until the end (objectives, unseen sabotage). */
+  hidden: Influence[];
 }
 
 export interface GameState {
-  v: 5;
+  v: 6;
   seed: number;
   rng: number;
   seats: Seat[];
   phase: Phase;
-  /** trust[a][b]: how a feels about b, -5..5 */
+  path: Path;
+  /** trust[a][b]: how a feels about b, -5..5 (drives the AI). */
   trust: Record<FactionId, Record<FactionId, number>>;
-  /** How frightened the system is (0..10). Not a resource: it colours the ship and some outcomes. */
-  tension: number;
-  /** Lives lost or ruined over the decade. */
-  harm: number;
-  lattice: LatticeState;
-  latticeHolder: FactionId | null;
-  flags: Record<string, boolean>;
-  /** Notable acts per power, for the epilogue. */
+  /** Public influence. */
+  influence: Record<FactionId, number>;
+  ledger: Influence[];
+  stances: Stance[];
+  feed: FeedLine[];
   deeds: Record<FactionId, string[]>;
-  /** Players who have taken their council seat (explore) / are ready to move on. */
   seated: FactionId[];
   ready: FactionId[];
-  /** Powers whose vote is in (the votes themselves stay secret). */
   voted: FactionId[];
   statements: Statement[];
   outcomes: Outcome[];
-  /** Host only; stripped from every broadcast. */
+  /** Host only; stripped from every broadcast until the ending. */
   secret: Secrets;
 }
 
 /** What one player is allowed to know beyond the public state. */
 export interface PrivateView {
   faction: FactionId;
-  agenda: string;
-  myVote: string | null;
-  /** Alliances this power is part of (any status). */
+  objective: string;
+  myVote: OptionId | null;
   alliances: Alliance[];
   intel: string[];
   used: ('tamper' | 'intercept')[];
@@ -146,3 +165,4 @@ export interface PrivateView {
 }
 
 export const MAX_STATEMENTS = 2;
+export const START_INFLUENCE = 5;

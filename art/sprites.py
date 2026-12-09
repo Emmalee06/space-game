@@ -511,7 +511,7 @@ CAST = {
     # the envoys
     'varga': dict(skin=m('skin', 0.66), hair=m('steel', 0.3), coat=m('steel', 0.42), under=m('bone', 0.45), pants=m('steel', 0.28), shoe=m('space', 0.3), long=True, hairStyle='slick', scarf=m('blue', 0.45), cigarette=True, hold='cigarette', eye='#14122a', height=1.02, belt=m('wood', 0.3)),
     'halloran': dict(skin=m('skindk', 0.55), hair=m('wood', 0.3), coat=m('wood', 0.45), pants=m('steel', 0.32), shoe=m('wood', 0.25), helmet=m('warm', 0.72), visorglow='#ff7cc8', long=True, scarf=m('pink', 0.45), glove=m('wood', 0.32), sleeve=m('wood', 0.4), height=1.05, build=1.12, belt=m('warm', 0.4)),
-    'quill': dict(skin=m('skin', 0.72), hair=m('bone', 0.78), coat=m('space', 0.45), pants=m('space', 0.4), shoe=m('steel', 0.3), hairStyle='wild', catears=True, pauldrons=m('warm', 0.6), sword=True, eye='#e04aae', eyeshine=True, glove=m('steel', 0.4), belt=m('warm', 0.5), height=0.98, sleeve=m('steel', 0.36)),
+    'quill': dict(skin=m('skin', 0.72), hair=m('bone', 0.78), coat=m('space', 0.45), pants=m('space', 0.4), shoe=m('steel', 0.3), hairStyle='wild', pauldrons=m('warm', 0.6), sword=True, eye='#e04aae', eyeshine=True, glove=m('steel', 0.4), belt=m('warm', 0.5), height=0.98, sleeve=m('steel', 0.36)),
     'oru': dict(skin=m('moss', 0.55), hair=m('moss', 0.4), coat=m('moss', 0.36), pants=m('moss', 0.3), shoe=m('moss', 0.25), frog=True, hood=m('teal', 0.38), antlers=m('bone', 0.6), robe=True, hold='staff', crystal='teal', glove=m('moss', 0.55), height=0.88, build=1.1),
     'lumen': dict(kind='jelly', floats=True),
     'kite': dict(kind='drone', floats=True),

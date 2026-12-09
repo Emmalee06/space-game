@@ -2,7 +2,7 @@ import { portraitOf } from '../art/ink/people';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
 import { FACTIONS } from '../game/factions';
-import { ENDINGS } from '../game/future';
+import { ENDING_IDS } from '../game/story';
 import type { FactionId } from '../game/types';
 import { FACTION_IDS } from '../game/types';
 import { Room, freeFactions, newCode } from '../net/room';
@@ -62,7 +62,7 @@ export class App {
     box.append(
       el('div', 'menu-row', '<span class="lbl">YOUR NAME</span>'), nameIn,
       el('div', 'menu-btns'),
-      el('div', 'menu-foot', `1–5 players aboard one ship · empty seats are played by the ship's AI · about 5 minutes a scenario${seen ? ` · futures found ${seen}/${Object.keys(ENDINGS).length}` : ''}`),
+      el('div', 'menu-foot', `1–5 players · empty seats are played by the ship's AI · about 5 minutes${seen ? ` · endings found ${seen}/${ENDING_IDS.length}` : ''}`),
     );
     const btns = box.querySelector('.menu-btns')!;
     const joinWrap = el('div', 'join-wrap'); joinWrap.append(code, join);
@@ -81,7 +81,7 @@ export class App {
       const by = owner(f);
       const c = el('button', `card${mine === f ? ' mine' : ''}${by && mine !== f ? ' taken' : ''}`);
       c.style.setProperty('--fc', d.color);
-      c.append(canvasCopy(portraitOf(d.envoy, {}, 96), 'card-portrait'), el('div', 'card-name', d.short), el('div', 'card-species', d.species), el('div', 'card-pitch', d.pitch), el('div', 'card-by', by ? by : 'OPEN · AI'));
+      c.append(canvasCopy(portraitOf(d.envoy, {}, 96), 'card-portrait'), el('div', 'card-name', d.short), el('div', 'card-species', d.kind), el('div', 'card-pitch', d.pitch), el('div', 'card-by', by ? by : 'OPEN · AI'));
       c.onclick = () => { if (!by || mine === f) { audio.sfx('select'); onPick(f); } };
       wrap.appendChild(c);
     }
@@ -90,7 +90,7 @@ export class App {
 
   private soloPick() {
     this.stage.overlay.replaceChildren(this.factionCards((f) => void this.startSolo(f), () => null, null));
-    this.hud.note('<b>Choose your power.</b> You will be its envoy aboard the Elysium. The other envoys are played by the ship\'s AI.');
+    this.hud.note('<b>Choose your faction.</b> You will be its envoy aboard the Elysium. The other envoys are played by the ship\'s AI.');
     this.hud.setKnob('BACK');
     this.hud.onKnob = () => this.menu();
   }
@@ -159,11 +159,11 @@ export class App {
   private help() {
     const p = el('div', 'panel help');
     p.innerHTML = `<div class="banner">HOW TO PLAY</div>
-      <p><b>You are an envoy</b> aboard the ark Elysium, where five powers that share one sky meet. The question in front of the council: <i>how do you keep space peaceful when every power depends on it for its own security?</i></p>
-      <p><b>Walk the ship</b> with WASD or the arrow keys (Shift to hurry), or click where you want to go. <b>E</b> talks, uses things and goes through doors. <b>Tab</b> opens your notes. Online, <b>T</b> speaks to everyone in earshot of the ship; walk up to another player to whisper or offer a pledge.</p>
-      <p><b>Four scenarios.</b> Each starts with a short cinematic. Then explore: the crew each know a different side of it, and the other envoys can be found around the ship. Lobby them, pledge to vote together, or scheme: the comms array on the bridge can read one envoy's sealed orders, and the council relay in engineering can make one vote vanish. Each works once.</p>
-      <p><b>The council</b> sits when everyone has taken their seat in the chamber. Everyone speaks; then everyone votes in secret. There is no timer. Nothing is revealed until every vote is in, and then the consequences play out, for the sky and for the ship.</p>
-      <p><b>Your sealed orders</b> are your government's secret agenda. Nobody else knows them. At the end, a thousand years later, everyone's are opened.</p>
+      <p><b>2240. Something has arrived at the edge of human space.</b> You are the envoy of one of humanity's five factions, aboard the ark Elysium. Together, the council decides how humanity answers, and then lives with the answer for three hundred years.</p>
+      <p><b>Three councils.</b> Each one starts with what is happening out there. Then everyone at the table says where they stand, and everyone votes in secret. There is no timer. Nothing is revealed until every vote is in.</p>
+      <p><b>Between councils, walk the ship</b> with WASD or the arrow keys (or click). <b>E</b> talks and uses things. The crew and the other envoys see the situation differently. Argue with an envoy, or offer a pledge to vote together. The comms array on the bridge can read one envoy's sealed orders, and the council relay in engineering can make one vote vanish. Each works once, and you might be seen.</p>
+      <p><b>Talk.</b> Press <b>T</b> to speak out loud to everyone (online and solo). What you say counts. If you argue for a side, the envoys may be won over, and you're held to it at the vote: argue one way and vote the other, and everyone sees.</p>
+      <p><b>Influence.</b> Everyone starts with 5. Vote with the council, call it right in public, win people over and keep your word to gain it. Break pledges, get caught sabotaging or say one thing and vote another, and you'll lose it. Your sealed orders are worth +4 if you carry them out. Whoever holds the most influence when the story ends wins.</p>
       <p class="dim">Click anywhere to close.</p>`;
     p.classList.add('no-advance');
     p.onclick = () => p.remove();

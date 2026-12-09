@@ -1,5 +1,6 @@
 import { canvas, ctx2d, mix, type Ctx } from '../../engine/paint';
 import type { Speaker } from '../../game/types';
+import { sheet, sheetNow } from '../../world/assets';
 import { brush, cel, fill, glow, line, moved, oval, pixelate, poly, rand, smooth, within, type Pt } from './ink';
 
 /**
@@ -9,7 +10,7 @@ import { brush, cel, fill, glow, line, moved, oval, pixelate, poly, rand, smooth
  *  - Halloran ← the masked wastelander: yellow helmet with two round screen
  *               eyes and horn spikes, ear cans, headset mic, tattered scarf,
  *               spiked box pauldron, bandaged arm, hand on hip.
- *  - Quill    ← the white-haired mercenary: cat ears, topknot, fur collar,
+ *  - Quill    ← the white-haired mercenary: topknot, fur collar,
  *               bolted orange pauldrons, chain pendant, sword over the shoulder.
  *  - Oru      ← the antlered druid: embroidered hood, charms on the antlers,
  *               fringed capelet, rune stole, crystal staff, a wisp in one hand,
@@ -36,13 +37,13 @@ const EXPR: Record<Mood, Expr> = {
   alarm: { brow: 1, lid: 0, smile: -0.2, open: 0.5, wide: 1 },
 };
 
-export const MOOD_DEFAULT: Record<Speaker, Mood> = { varga: 'neutral', oru: 'warm', halloran: 'stern', quill: 'warm', lumen: 'neutral', kite: 'neutral', sela: 'grave' };
+export const MOOD_DEFAULT: Partial<Record<Speaker, Mood>> = { varga: 'neutral', oru: 'warm', halloran: 'stern', quill: 'warm', lumen: 'neutral', kite: 'neutral', sela: 'grave' };
 
 export function moodOf(who: Speaker, text = ''): Mood {
   if (/(fire|broke apart|burns|gone|dying|seeds|blind|died|lost|nobody said)/i.test(text)) return 'grave';
   if (/!/.test(text)) return 'alarm';
   if (/(welcome|thank|good|singing|not forget|kind)/i.test(text)) return 'warm';
-  return MOOD_DEFAULT[who];
+  return MOOD_DEFAULT[who] ?? 'neutral';
 }
 
 // --- shared drawing helpers --------------------------------------------------
@@ -387,12 +388,6 @@ function quill(g: Ctx, p: Pose) {
   // Neck
   const neck = poly([[90, 78], [110, 78], [112, 104], [88, 104]]);
   cel(g, neck, { base: C.skinSh, shade: C.skinDp }, [-4, -6]);
-  // Cat ears
-  for (const f of [1, -1]) {
-    const ear = smooth([[100 - 30 * f, 34], [100 - 36 * f, 6], [100 - 14 * f, 22]], true, 0.2);
-    cel(g, ear, { base: C.ear, shade: C.hairSh }, [-3 * f, -2]);
-    fill(g, smooth([[100 - 29 * f, 30], [100 - 33 * f, 12], [100 - 19 * f, 24]], true, 0.2), f > 0 ? C.earIn : C.earInSh);
-  }
   // Face: sharp chin, a touch of a pout
   const face = smooth([[78, 46], [100, 30], [122, 46], [122, 66], [114, 84], [100, 94], [86, 84], [78, 66]], true, 0.5);
   cel(g, face, { base: C.skin, shade: C.skinSh, deep: C.skinDp, light: C.skinLt }, [-6, -4], [2, 1.5]);
@@ -661,7 +656,7 @@ function sela(g: Ctx, p: Pose) {
 
 export interface Design { pal?: string[]; draw: (g: Ctx, p: Pose) => void; face: [number, number, number]; accent: string; translucent?: boolean; rim: string; outline: string }
 
-export const DESIGNS: Record<Speaker, Design> = {
+export const DESIGNS: Partial<Record<Speaker, Design>> = {
   varga: { pal: Object.values(VC), draw: varga, face: [100, 64, 30], accent: '#5ee8f0', rim: '#7997e6', outline: '#07051a' },
   halloran: { pal: Object.values(HC), draw: halloran, face: [100, 56, 34], accent: '#ff5fb4', rim: '#caa9f3', outline: '#120820' },
   quill: { pal: Object.values(QC), draw: quill, face: [100, 60, 32], accent: '#ffc46a', rim: '#7997e6', outline: '#140a24' },
@@ -678,11 +673,11 @@ const cache = new Map<string, Sprite>();
 
 /** A character bust at k pixels per design unit, pixelated. */
 export function person(who: Speaker, k: number, pose: Pose = {}): Sprite {
-  const mood = pose.mood ?? MOOD_DEFAULT[who];
+  const mood = pose.mood ?? MOOD_DEFAULT[who] ?? 'neutral';
   const key = `${who}|${k}|${mood}|${pose.talk ? 1 : 0}|${pose.blink ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const d = DESIGNS[who];
+  const d = DESIGNS[who]!;
   // margin for outline
   const W = Math.ceil(DW * k) + 4, H = Math.ceil((DH + 8) * k) + 4;
   const cv = canvas(W, H);
@@ -732,6 +727,7 @@ export function projection(src: HTMLCanvasElement): HTMLCanvasElement {
 /** A square portrait (face crop on the character's accent haze). */
 export function portraitOf(who: Speaker, pose: Pose = {}, size = 64): HTMLCanvasElement {
   const d = DESIGNS[who];
+  if (!d) return spritePortrait(who, size);
   const k = Math.round(((size * 0.5) / d.face[2]) * 100) / 100;
   const s = person(who, k, pose);
   const out = canvas(size, size);
@@ -742,6 +738,45 @@ export function portraitOf(who: Speaker, pose: Pose = {}, size = 64): HTMLCanvas
   g.fillStyle = gr; g.fillRect(0, 0, size, size);
   g.drawImage(s.cv, Math.round(size / 2 - s.face[0]), Math.round(size * 0.48 - s.face[1]));
   pixelate(out, { pal: undefined });
+  return out;
+}
+
+/** Accent colours for characters drawn from their walking sprite. */
+export const ACCENTS: Record<Speaker, string> = {
+  kite: '#3fe0d0', varga: '#5ee8f0', halloran: '#ff5fb4', quill: '#ffc46a', ilse: '#a8f0a0', tamsin: '#b48ae6',
+  lumen: '#caa9f3', oru: '#a8f0a0', nim: '#7ac66c', sela: '#ff9ad8', bram: '#f6b468', dov: '#e4d2fa', pell: '#ff7cc8',
+};
+export const accentOf = (who: Speaker) => DESIGNS[who]?.accent ?? ACCENTS[who];
+
+const spriteCache = new Map<string, HTMLCanvasElement>();
+/**
+ * A portrait for someone without a painted bust: the head and shoulders of
+ * their walking sprite, scaled up by a whole number on their accent haze.
+ * Drawn as soon as the sprite sheet has loaded.
+ */
+export function spritePortrait(who: Speaker, size = 64): HTMLCanvasElement {
+  const key = `${who}|${size}`;
+  const hit = spriteCache.get(key);
+  if (hit) return hit;
+  const out = canvas(size, size);
+  const g = ctx2d(out);
+  const paint = () => {
+    const gr = g.createRadialGradient(size * 0.45, size * 0.4, 2, size * 0.5, size * 0.5, size * 0.75);
+    gr.addColorStop(0, mix(ACCENTS[who], '#0e155e', 0.55));
+    gr.addColorStop(1, '#060a2a');
+    g.fillStyle = gr; g.fillRect(0, 0, size, size);
+    const sh = sheetNow(who);
+    if (!sh) return false;
+    const tag = sh.tags.get('idle_front')!;
+    const f = sh.json.frames[tag.from].frame;
+    // The head sits in the top of the 48x64 frame; crop 24x24 around it.
+    const crop = 24, k = Math.max(1, Math.floor(size / crop)), top = who === 'lumen' || who === 'kite' ? 10 : 3;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(sh.img, f.x + 12, f.y + top, crop, crop, Math.round((size - crop * k) / 2), Math.round((size - crop * k) / 2) + Math.round(k * 2), crop * k, crop * k);
+    return true;
+  };
+  if (!paint()) void sheet(who).then(() => paint()).catch(() => undefined);
+  spriteCache.set(key, out);
   return out;
 }
 

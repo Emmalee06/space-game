@@ -13,7 +13,8 @@ import type { Channel, Transport } from './transport';
  *   lobby : host → all      (players, factions) [retained]
  *   state : host → all      (the public GameState, no secrets) [retained]
  *   priv  : host → one      (that player's agenda, alliances and intel)
- *   chat  : all → all       (talk aboard the ship; `to` makes it a whisper)
+ *   chat  : all → all       (talk aboard the ship; `to` makes it a whisper). The host
+ *                            also reads public chat into the rules: it is your stance.
  *   pos   : all → all       (where each player is walking, several times a second)
  *
  * There are no clocks: the host only advances the game when players act.
@@ -217,6 +218,12 @@ export class Room {
       this.priv = m.priv;
     } else if (ch === 'chat') {
       const c = msg as ChatMsg;
+      // Host: what a player says aloud is part of the game (their public stance).
+      if (this.isHost && this.state && !c.to && c.fromId) {
+        const p = this.lobby.players.find((x) => x.id === c.fromId);
+        const seat = p?.faction ? this.state.seats.find((x) => x.faction === p.faction) : null;
+        if (seat && seat.playerId === p!.id && act(this.state, seat.faction, { type: 'chat', text: String(c.text).slice(0, 200) }, { name: p!.name })) this.pushState();
+      }
       if (c.to && c.to !== this.myFaction && c.fromFaction !== this.myFaction) return; // whispers
       this.chat.push(c);
       this.onChat?.(c);

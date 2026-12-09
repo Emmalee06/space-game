@@ -1,7 +1,8 @@
 # Roadmap
 
 ## v0.5: the ship and the council ✅
-- [x] Scenario loop: intro cinematic → explore & discuss → council → secret vote → consequences, four times, then +1000 years
+- [x] First-contact story as a decision tree: 2240 → 2250 → 2550, four outcomes, influence and a winner
+- [ ] Final decisions and endings for Outcomes 2 and 4 (unresolved in the story tree)
 - [x] No strategy layer, no map, no resources, no timers
 - [x] Walkable ship in layered pixel art (eight rooms on two decks), crew and envoys with directional walk and idle animations
 - [x] Council chamber as a scene: every member at the table, several camera angles, visual-novel dialogue box, choices in place
@@ -13,6 +14,6 @@
 - [ ] Hand-edit the art in Aseprite/Pixelorama on a machine that has them (see the README)
 - [ ] Door leaves that slide open as sprites; more props to examine in each room
 - [ ] Host migration, so the game survives the host leaving
-- [ ] More scenarios, drawn from a larger pool, so replays differ
+- [ ] More voiced lines per branch, so replays differ
 - [ ] Accessibility: text speed, reduced motion
 - [ ] Mobile layout polish

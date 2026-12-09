@@ -1,4 +1,4 @@
-import { DESIGNS, portraitOf } from '../art/ink/people';
+import { accentOf, portraitOf } from '../art/ink/people';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
 import { SPEAKER_NAMES } from '../game/factions';
@@ -8,6 +8,8 @@ import { Token, canvasCopy, el, sleep, typewrite, waitInput } from './dom';
 const VOICE: Record<string, { pitch: number; speed: number }> = {
   kite: { pitch: 1.6, speed: 24 }, oru: { pitch: 0.55, speed: 36 }, halloran: { pitch: 0.8, speed: 26 },
   quill: { pitch: 1.15, speed: 22 }, lumen: { pitch: 0.4, speed: 40 }, varga: { pitch: 1, speed: 24 }, sela: { pitch: 2, speed: 40 },
+  ilse: { pitch: 0.9, speed: 26 }, tamsin: { pitch: 1.3, speed: 22 }, nim: { pitch: 1.8, speed: 26 },
+  bram: { pitch: 0.7, speed: 24 }, dov: { pitch: 1.05, speed: 24 }, pell: { pitch: 0.95, speed: 26 },
 };
 
 /** Anyone who can talk: an envoy (by speaker id) or a crew member (name + accent colour). */
@@ -68,7 +70,7 @@ export class Hud {
     if (tok.dead) return;
     const v = VOICE[line.who] ?? VOICE.kite;
     const box = el('div', 'line');
-    box.style.setProperty('--acc', DESIGNS[line.who].accent);
+    box.style.setProperty('--acc', accentOf(line.who));
     const frames = [portraitOf(line.who), portraitOf(line.who, { talk: true }), portraitOf(line.who, { blink: true })];
     const cv = canvasCopy(frames[0], 'line-portrait');
     const g = cv.getContext('2d')!;
@@ -132,7 +134,7 @@ export class Hud {
    * The decision: the dialogue box becomes the choices, in place. Short
    * options, no spoilers, and no clock: it waits for as long as you think.
    */
-  choose(prompt: string, options: { id: string; label: string }[], tok: Token): Promise<string | null> {
+  choose(prompt: string, options: { id: string; label: string; desc?: string }[], tok: Token): Promise<string | null> {
     return new Promise((resolve) => {
       const box = el('div', 'choices no-advance');
       const head = el('div', 'choices-head');
@@ -140,7 +142,7 @@ export class Hud {
       const list = el('div', 'choices-list');
       let sel = 0, finished = false;
       const btns = options.map((o, i) => {
-        const b = el('button', 'choice', `<span class="dia"></span><span class="num">${i + 1}</span><span>${o.label}</span>`);
+        const b = el('button', 'choice', `<span class="dia"></span><span class="num">${i + 1}</span><span>${o.label}${o.desc ? `<small class="choice-desc">${o.desc}</small>` : ''}</span>`);
         b.addEventListener('pointerenter', () => { if (sel !== i) { sel = i; audio.sfx('select'); paint(); } });
         b.addEventListener('click', () => pick(i));
         list.appendChild(b);
@@ -187,7 +189,7 @@ export class Hud {
 /** An envoy or KITE as a Talker, with their voice. */
 export function envoyTalker(sp: Speaker): Talker {
   const v = VOICE[sp] ?? VOICE.kite;
-  return { name: SPEAKER_NAMES[sp], accent: DESIGNS[sp].accent, pitch: v.pitch, speed: v.speed };
+  return { name: SPEAKER_NAMES[sp], accent: accentOf(sp), pitch: v.pitch, speed: v.speed };
 }
 
 export { sleep };
