@@ -391,7 +391,7 @@ input, select { font: inherit; }
 .chat-line { background: rgba(5, 6, 26, 0.7); padding: calc(var(--u) * 0.8) calc(var(--u) * 2); color: #e4d2fa; transition: opacity 1s; }
 .chat-line.whisper { font-style: italic; border-left: calc(var(--u) * 0.8) solid #ff7cc8; }
 .chat-line.old { opacity: 0.35; }
-.chat-in { position: absolute; left: 50%; bottom: calc(var(--u) * 24); transform: translateX(-50%); width: calc(var(--u) * 300); font: inherit; font-size: calc(var(--u) * 6.5);
+.chat-in { position: absolute; left: 50%; bottom: calc(var(--u) * 92); transform: translateX(-50%); width: calc(var(--u) * 300); font: inherit; font-size: calc(var(--u) * 6.5);
   padding: calc(var(--u) * 2.5) calc(var(--u) * 4); background: rgba(5, 6, 26, 0.92); color: #fff; border: calc(var(--u) * 0.75) solid #caa9f3; border-radius: calc(var(--u) * 2); outline: none; }
 .panel.orders { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); width: calc(var(--u) * 360); text-align: center; padding: calc(var(--u) * 10); animation: rise 0.8s steps(6); }
 .panel.orders .dim { margin-top: calc(var(--u) * 6); }
@@ -435,3 +435,13 @@ input, select { font: inherit; }
 .win-name { font-family: var(--caps); font-size: calc(var(--u) * 12); color: var(--fc); line-height: 1; text-shadow: var(--u) var(--u) 0 var(--void); }
 .win-who { font-size: calc(var(--u) * 5); color: #fff; margin-top: calc(var(--u) * 1.5); letter-spacing: calc(var(--u) * 0.3); }
 .chat-log.hidden-end { display: none; }
+
+/* ---- the vote's typed answer: part of the one decision box ---- */
+.choice-typed { display: flex; gap: calc(var(--u) * 3); margin-top: calc(var(--u) * 3); }
+.choice-input { flex: 1; font: inherit; font-size: calc(var(--u) * 6); padding: calc(var(--u) * 2) calc(var(--u) * 3.5);
+  background: rgba(5, 6, 26, 0.7); color: #fff; border: calc(var(--u) * 0.6) solid #7997e6; border-radius: calc(var(--u) * 2); outline: none; }
+.choice-input:focus { border-color: #caa9f3; }
+.choice-send { font-family: var(--caps); font-size: calc(var(--u) * 4.6); letter-spacing: calc(var(--u) * 0.3); padding: 0 calc(var(--u) * 4);
+  background: rgba(179, 122, 212, 0.3); color: #f4ecff; border: calc(var(--u) * 0.6) solid #caa9f3; border-radius: calc(var(--u) * 2); cursor: pointer; }
+.choice-hint { min-height: calc(var(--u) * 5); font-size: calc(var(--u) * 5); margin-top: calc(var(--u) * 1.5); color: #ffb3d9; }
+.bd-row.fallen { opacity: 0.6; }

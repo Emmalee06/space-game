@@ -8,10 +8,11 @@
  *           A (accepted)  how do we live together?      → equal rights | human control
  *           B (rejected)  how do factions take space?   → cooperate | compete
  *   2550  SCENARIO 3  Three hundred years later
- *           Outcome 1 (equal)     final crisis → punish | protect the peace
- *           Outcome 2 (control)   final crisis → UNRESOLVED (no choice written yet)
- *           Outcome 3 (cooperate) final crisis → punish | protect the peace
- *           Outcome 4 (compete)   final crisis → UNRESOLVED (no choice written yet)
+ *           Outcome 1 (equal)     final crisis → punish the attackers | protect the fragile peace
+ *           Outcome 2 (control)   final crisis → no option: humanity has lost (a bleak ending)
+ *           Outcome 3 (cooperate) final crisis → unite | allow expansion
+ *           Outcome 4 (compete)   final crisis → negotiate | destroy the rebellion
+ *                                 (who survives depends on influence)
  *
  * Five human factions keep envoys aboard the ark Elysium. Players walk the
  * ship, talk (typed chat feeds the rules: what you say publicly is your
@@ -48,11 +49,12 @@ export type Phase =
   /** The ending, and who holds the most influence. */
   | { kind: 'ending' };
 
-export type DecisionId = 'contact' | 'rights' | 'space' | 'final1' | 'final3';
-export type OptionId = 'accept' | 'reject' | 'equal' | 'control' | 'cooperate' | 'compete' | 'punish' | 'peace';
+export type DecisionId = 'contact' | 'rights' | 'space' | 'final1' | 'final3' | 'final4';
+export type OptionId = 'accept' | 'reject' | 'equal' | 'control' | 'cooperate' | 'compete' | 'punish' | 'peace' | 'unite' | 'expand' | 'negotiate' | 'destroy';
+export type FinalId = 'punish' | 'peace' | 'unite' | 'expand' | 'negotiate' | 'destroy';
 
 /** The path taken through the decision tree. */
-export interface Path { contact?: 'accept' | 'reject'; second?: 'equal' | 'control' | 'cooperate' | 'compete'; final?: 'punish' | 'peace' }
+export interface Path { contact?: 'accept' | 'reject'; second?: 'equal' | 'control' | 'cooperate' | 'compete'; final?: FinalId }
 
 export type Speaker =
   | 'kite' | 'varga' | 'halloran' | 'quill' | 'ilse' | 'tamsin'
@@ -130,7 +132,7 @@ export interface Secrets {
 }
 
 export interface GameState {
-  v: 6;
+  v: 7;
   seed: number;
   rng: number;
   seats: Seat[];
@@ -149,6 +151,10 @@ export interface GameState {
   voted: FactionId[];
   statements: Statement[];
   outcomes: Outcome[];
+  /** 2550, Outcomes 3 and 4: the faction holding the most influence when the era began (the expanding power / the dominant empire). */
+  power: FactionId | null;
+  /** 2550, Outcome 3: tasks each faction completed aboard to earn territory. */
+  tasks: Record<FactionId, string[]>;
   /** Host only; stripped from every broadcast until the ending. */
   secret: Secrets;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INF, act, createGame, currentDecision, privateView, publicView, standings, start, truths, type Action } from '../src/game/game';
 import { OBJECTIVES } from '../src/game/objectives';
-import { DECISIONS, ENDING_IDS, consequenceBeats, councilOpening, decisionAt, endingOf, jumpBeats, outcomeNo, stanceOf } from '../src/game/story';
+import { DECISIONS, ENDING_IDS, NO_OPTION, TASK_IDS, consequenceBeats, councilOpening, decisionAt, endingOf, introBeats, jumpBeats, matchOption, outcomeNo, stanceOf } from '../src/game/story';
 import type { FactionId, GameState, OptionId, Seat } from '../src/game/types';
 import { FACTION_IDS } from '../src/game/types';
 
@@ -35,9 +35,10 @@ describe('the decision tree', () => {
     { plan: ['accept', 'equal', 'punish'], decisions: ['contact', 'rights', 'final1'], outcome: 1, ending: 'o1-punish' },
     { plan: ['accept', 'equal', 'peace'], decisions: ['contact', 'rights', 'final1'], outcome: 1, ending: 'o1-peace' },
     { plan: ['accept', 'control'], decisions: ['contact', 'rights'], outcome: 2, ending: 'o2' },
-    { plan: ['reject', 'cooperate', 'punish'], decisions: ['contact', 'space', 'final3'], outcome: 3, ending: 'o3-punish' },
-    { plan: ['reject', 'cooperate', 'peace'], decisions: ['contact', 'space', 'final3'], outcome: 3, ending: 'o3-peace' },
-    { plan: ['reject', 'compete'], decisions: ['contact', 'space'], outcome: 4, ending: 'o4' },
+    { plan: ['reject', 'cooperate', 'unite'], decisions: ['contact', 'space', 'final3'], outcome: 3, ending: 'o3-unite' },
+    { plan: ['reject', 'cooperate', 'expand'], decisions: ['contact', 'space', 'final3'], outcome: 3, ending: 'o3-expand' },
+    { plan: ['reject', 'compete', 'negotiate'], decisions: ['contact', 'space', 'final4'], outcome: 4, ending: 'o4-negotiate' },
+    { plan: ['reject', 'compete', 'destroy'], decisions: ['contact', 'space', 'final4'], outcome: 4, ending: 'o4-destroy' },
   ];
   for (const p of paths) {
     it(`${p.plan.join(' → ')} leads to outcome ${p.outcome} (${p.ending})`, () => {
@@ -60,11 +61,11 @@ describe('the decision tree', () => {
     expect(decisionAt({ path: { contact: 'accept', second: 'equal' } }, 3)).toBe('final1');
     expect(decisionAt({ path: { contact: 'accept', second: 'control' } }, 3)).toBeNull();
     expect(decisionAt({ path: { contact: 'reject', second: 'cooperate' } }, 3)).toBe('final3');
-    expect(decisionAt({ path: { contact: 'reject', second: 'compete' } }, 3)).toBeNull();
+    expect(decisionAt({ path: { contact: 'reject', second: 'compete' } }, 3)).toBe('final4');
   });
 
-  it('unresolved branches show the crisis and offer no final choice', () => {
-    for (const plan of [['accept', 'control'], ['reject', 'compete']] as OptionId[][]) {
+  it('Outcome 2 shows the crisis, offers no final choice, and nobody survives', () => {
+    for (const plan of [['accept', 'control']] as OptionId[][]) {
       const s = createGame(seatsFor(['concord']), 3);
       start(s);
       act(s, 'concord', { type: 'ready' });
@@ -75,14 +76,49 @@ describe('the decision tree', () => {
         if (s.phase.kind === 'explore') act(s, 'concord', { type: 'seat', on: true });
       }
       // AI votes can still carry Decision 2 elsewhere; only check when the plan held.
-      if (outcomeNo(s.path) !== (plan[0] === 'accept' ? 2 : 4)) continue;
+      if (outcomeNo(s.path) !== 2) continue;
       expect(s.phase).toEqual({ kind: 'council', step: 3 });
       expect(currentDecision(s)).toBeNull();
       expect(act(s, 'concord', { type: 'vote', choice: 'punish' })).toBe(false);
       expect(councilOpening(s, 3).lines.map((l) => l.text).join(' ')).toMatch(/Humanity has lost control/);
       act(s, 'concord', { type: 'ready' });
       expect(s.phase.kind).toBe('ending');
+      expect(standings(s).every((r) => !r.survived)).toBe(true);
+      expect(NO_OPTION.kicker).toBe('NO OPTION');
     }
+  });
+
+  it('Outcome 4: who survives depends on influence', () => {
+    for (const plan of [['reject', 'compete', 'destroy'], ['reject', 'compete', 'negotiate']] as OptionId[][]) {
+      const s = play(23, ALL, unanimous(plan));
+      expect(s.path.final).toBe(plan[2]);
+      expect(s.power).toBeTruthy();
+      const st = standings(s);
+      expect(st.find((r) => r.faction === s.power)!.survived).toBe(true);
+      const avg = st.reduce((n, r) => n + r.total, 0) / st.length;
+      for (const r of st) if (r.faction !== s.power) expect(r.survived).toBe(r.total >= (plan[2] === 'destroy' ? avg : avg - 3));
+      // survivors rank first
+      const firstDead = st.findIndex((r) => !r.survived);
+      if (firstDead >= 0) expect(st.slice(firstDead).every((r) => !r.survived)).toBe(true);
+    }
+  });
+
+  it('Outcome 3: tasks aboard earn territory, once each, only in that era', () => {
+    const s = createGame(seatsFor(['concord']), 5);
+    start(s);
+    expect(act(s, 'concord', { type: 'task', id: TASK_IDS[0] })).toBe(false);
+    s.path = { contact: 'reject', second: 'cooperate' };
+    s.phase = { kind: 'reveal', step: 2 };
+    act(s, 'concord', { type: 'ready' });
+    expect(s.phase).toEqual({ kind: 'explore', step: 3 });
+    expect(s.power).toBeTruthy();
+    const before = s.influence.concord;
+    expect(act(s, 'concord', { type: 'task', id: TASK_IDS[0] })).toBe(true);
+    expect(act(s, 'concord', { type: 'task', id: TASK_IDS[0] })).toBe(false);
+    expect(act(s, 'concord', { type: 'task', id: 'nope' })).toBe(false);
+    expect(s.influence.concord).toBe(before + INF.task);
+    expect(s.ledger[s.ledger.length - 1].why).toMatch(/Earned territory/);
+    expect(councilOpening(s, 3).lines.map((l) => l.text).join(' ')).toMatch(/claiming unprotected planets/);
   });
 
   it('has its own words for each branch', () => {
@@ -94,15 +130,43 @@ describe('the decision tree', () => {
     const o = (second: GameState['path']['second']) => jumpBeats({ path: { second } } as GameState, 3).map((b) => b.text).join(' ');
     expect(o('equal')).toMatch(/cultural identity/);
     expect(o('control')).toMatch(/rebellion has begun/);
-    expect(o('cooperate')).toMatch(/agreements are breaking down/);
-    expect(o('compete')).toMatch(/rebellion has begun/);
+    expect(o('cooperate')).toMatch(/live independently across space/);
+    expect(o('cooperate')).toMatch(/earn more for their faction by completing tasks/);
+    expect(o('compete')).toMatch(/divided and militarized/);
+    expect(o('compete')).toMatch(/war is part of everyday life/);
+    expect(introBeats('concord').map((b) => b.text).join(' ')).toMatch(/2,240 alien lifeforms arrived near Earth's territory in space/);
+    expect(jumpBeats(rejected, 2).map((b) => b.text).join(' ')).toMatch(/Competition creates growing tension/);
     expect(consequenceBeats('final1', 'punish').map((b) => b.text).join(' ')).toMatch(/human population that supported them/);
-    expect(consequenceBeats('final3', 'punish').map((b) => b.text).join(' ')).toMatch(/those who oppose the decision/);
     expect(consequenceBeats('final1', 'peace').map((b) => b.text).join(' ')).toMatch(/justice has been denied/);
+    for (const r of ['unite', 'expand'] as OptionId[]) expect(consequenceBeats('final3', r).length).toBeGreaterThan(0);
+    for (const r of ['negotiate', 'destroy'] as OptionId[]) expect(consequenceBeats('final4', r).length).toBeGreaterThan(0);
   });
 
-  it('options never reveal their consequences', () => {
-    for (const d of Object.values(DECISIONS)) for (const o of d.options) expect(o.desc).not.toMatch(/escalat|justice has been denied|rebellion/i);
+  it('uses the tree\'s exact option labels', () => {
+    const labels = Object.fromEntries(Object.values(DECISIONS).map((d) => [d.id, d.options.map((o) => o.label)]));
+    expect(labels).toEqual({
+      contact: ['ACCEPT THE ALIENS', 'REJECT THE ALIENS'],
+      rights: ['GIVE ALIENS EQUAL RIGHTS', 'KEEP ALIENS UNDER HUMAN CONTROL'],
+      space: ['COOPERATE AND DIVIDE TERRITORY', 'COMPETE FOR DOMINANCE'],
+      final1: ['PUNISH THE ATTACKERS', 'PROTECT THE FRAGILE PEACE'],
+      final3: ['UNITE', 'ALLOW EXPANSION'],
+      final4: ['NEGOTIATE', 'DESTROY THE REBELLION'],
+    });
+  });
+
+  it('reads a typed answer in the voting box', () => {
+    expect(matchOption('1', 'contact')).toBe('accept');
+    expect(matchOption('2', 'contact')).toBe('reject');
+    expect(matchOption('Reject the aliens', 'contact')).toBe('reject');
+    expect(matchOption('let them in', 'contact')).toBe('accept');
+    expect(matchOption("don't let them in", 'contact')).toBe('reject');
+    expect(matchOption('equal rights for everyone', 'rights')).toBe('equal');
+    expect(matchOption('unite!', 'final3')).toBe('unite');
+    expect(matchOption('allow expansion', 'final3')).toBe('expand');
+    expect(matchOption('we should negotiate', 'final4')).toBe('negotiate');
+    expect(matchOption('crush them', 'final4')).toBe('destroy');
+    expect(matchOption('hmm', 'final4')).toBeNull();
+    expect(matchOption('   ', 'contact')).toBeNull();
   });
 });
 
@@ -152,7 +216,7 @@ describe('flow', () => {
   it('every ending is reachable with AI in the empty seats', () => {
     const seen = new Set<string>();
     for (let seed = 1; seed < 400 && seen.size < ENDING_IDS.length; seed++) {
-      const plan: OptionId[] = [seed % 2 ? 'accept' : 'reject', (seed >> 1) % 2 ? 'equal' : 'control', (seed >> 1) % 2 ? 'cooperate' : 'compete', (seed >> 2) % 2 ? 'punish' : 'peace'];
+      const plan: OptionId[] = [seed % 2 ? 'accept' : 'reject', (seed >> 1) % 2 ? 'equal' : 'control', (seed >> 1) % 2 ? 'cooperate' : 'compete', ...((seed >> 2) % 2 ? ['punish', 'unite', 'negotiate'] : ['peace', 'expand', 'destroy']) as OptionId[]];
       const s = play(seed, ['concord', 'vanta'], unanimous(plan));
       seen.add(endingOf(s.path).id);
     }
@@ -171,7 +235,8 @@ describe('chat is your stance', () => {
     expect(stanceOf('sign a treaty and split it', 'space')).toBe('cooperate');
     expect(stanceOf('we should compete', 'space')).toBe('compete');
     expect(stanceOf('they need to face justice', 'final1')).toBe('punish');
-    expect(stanceOf('keep the peace', 'final3')).toBe('peace');
+    expect(stanceOf('keep the peace', 'final1')).toBe('peace');
+    expect(stanceOf('we must stand together', 'final3')).toBe('unite');
     expect(stanceOf('hello everyone', 'contact')).toBeNull();
   });
 

@@ -4,10 +4,9 @@ import type { DecisionId, FactionId, GameState, Line, OptionId, Path, Speaker, S
 /**
  * FIRST CONTACT: the decision tree, and every word of it.
  *
- * The tree is the source of truth. Each decision node is its own entry, even
- * where two nodes share options (the final crises of Outcome 1 and Outcome 3),
- * so branches are never merged. Outcomes 2 and 4 have no final decision: the
- * tree leaves them unwritten, and so does the game.
+ * The tree is the source of truth. Each decision node is its own entry and
+ * branches are never merged. Outcome 2 has no final decision on purpose: by
+ * 2550 humanity has lost, and the story ends there.
  *
  * Writing rules: characters talk like people, and an option never says what
  * it will cause. Consequences are only shown after the vote.
@@ -39,17 +38,12 @@ export interface DecisionDef {
 
 const W = (s: string) => new RegExp(`\\b(?:${s})`, 'gi');
 
-const FINAL_OPTIONS: [OptionDef, OptionDef] = [
-  { id: 'punish', label: 'PUNISH THE ATTACKERS', desc: 'Hold the extremists accountable.', words: W('punish|justice|accountab|arrest|prosecut|trial|jail|prison|charge them|make them pay') },
-  { id: 'peace', label: 'PROTECT THE FRAGILE PEACE', desc: 'Avoid any further conflict.', words: W('peace|calm|de-?escalat|forgive|let it go|stand down|no more (?:blood|fighting|conflict)|protect the peace|keep the peace|avoid') },
-];
-
 export const DECISIONS: Record<DecisionId, DecisionDef> = {
   contact: {
     id: 'contact', step: 1, year: 2240, title: 'THE ARRIVAL',
     question: 'How should humanity respond?',
     options: [
-      { id: 'accept', label: 'ACCEPT THE ALIENS', desc: 'Allow them to enter human territory and begin establishing relations with humanity.', words: W('accept|welcome|let (?:them|em|\'em) in|allow|open (?:the )?(?:door|border)|invite|relations') },
+      { id: 'accept', label: 'ACCEPT THE ALIENS', desc: 'Allow the aliens to enter human territory.', words: W('accept|welcome|let (?:them|em|\'em) in|allow|open (?:the )?(?:door|border)|invite|relations') },
       { id: 'reject', label: 'REJECT THE ALIENS', desc: 'Refuse their arrival and deny them access to human territory.', words: W('reject|refuse|deny|keep (?:them|em|\'em)? ?out|turn (?:them|em|\'em)? ?away|send (?:them|em|\'em)? ?(?:away|back|home)|close (?:the )?(?:door|border)|shut (?:the )?(?:door|border)') },
     ],
   },
@@ -57,20 +51,42 @@ export const DECISIONS: Record<DecisionId, DecisionDef> = {
     id: 'rights', step: 2, year: 2250, title: 'LIVING TOGETHER',
     question: 'How should humans and aliens live together?',
     options: [
-      { id: 'equal', label: 'GIVE ALIENS EQUAL RIGHTS', desc: 'Recognise aliens as equal members of society, with the same rights and opportunities as humans.', words: W('equal|equality|same rights|rights|citizen|free them|freedom') },
-      { id: 'control', label: 'KEEP ALIENS UNDER HUMAN CONTROL', desc: 'Maintain human authority over alien communities and restrict their independence and political influence.', words: W('control|restrict|contain|oversight|authority|in line|on a leash|limit them|keep them under') },
+      { id: 'equal', label: 'GIVE ALIENS EQUAL RIGHTS', desc: 'Recognize aliens as equal members of society, granting them the same rights and opportunities as humans.', words: W('equal|equality|same rights|rights|citizen|free them|freedom') },
+      { id: 'control', label: 'KEEP ALIENS UNDER HUMAN CONTROL', desc: 'Maintain human authority over alien communities and restrict their independence.', words: W('control|restrict|contain|oversight|authority|in line|on a leash|limit them|keep them under') },
     ],
   },
   space: {
     id: 'space', step: 2, year: 2250, title: 'THE RACE FOR SPACE',
     question: 'How should factions gain control of space?',
     options: [
-      { id: 'cooperate', label: 'COOPERATE AND DIVIDE TERRITORY', desc: 'Establish agreements between factions, divide the planets between them, and allow trade and travel across every border.', words: W('cooperat|co-operat|divide|share|split|treaty|treaties|agreement|trade|together|partition|deal') },
-      { id: 'compete', label: 'COMPETE FOR DOMINANCE', desc: 'Put your own faction\'s power first and compete with the others for control of space.', words: W('compet|dominat|dominance|take (?:it|them|everything)|conquer|race them|win it|strongest|grab') },
+      { id: 'cooperate', label: 'COOPERATE AND DIVIDE TERRITORY', desc: 'Establish separate territories while sharing technology, resources and knowledge. Smaller civilizations retain the freedom to govern themselves.', words: W('cooperat|co-operat|divide|share|split|treaty|treaties|agreement|trade|together|partition|deal') },
+      { id: 'compete', label: 'COMPETE FOR DOMINANCE', desc: 'Factions independently claim the best planets. Smaller civilizations risk losing their territory, and military power becomes essential for survival.', words: W('compet|dominat|dominance|take (?:it|them|everything)|conquer|race them|win it|strongest|grab') },
     ],
   },
-  final1: { id: 'final1', step: 3, year: 2550, title: 'THE ATTACK', question: 'The alien government demands justice. What does the council do?', options: FINAL_OPTIONS },
-  final3: { id: 'final3', step: 3, year: 2550, title: 'THE ATTACK', question: 'The alien government demands justice. What does the council do?', options: FINAL_OPTIONS },
+  final1: {
+    id: 'final1', step: 3, year: 2550, title: 'THE ATTACK',
+    question: 'The alien government demands justice. What does the council do?',
+    options: [
+      { id: 'punish', label: 'PUNISH THE ATTACKERS', desc: 'Hold the extremists accountable.', words: W('punish|justice|accountab|arrest|prosecut|trial|jail|prison|charge them|make them pay') },
+      { id: 'peace', label: 'PROTECT THE FRAGILE PEACE', desc: 'Avoid further conflict, even if the alien government feels justice has been denied.', words: W('peace|calm|de-?escalat|forgive|let it go|stand down|no more (?:blood|fighting|conflict)|protect the peace|keep the peace|avoid') },
+    ],
+  },
+  final3: {
+    id: 'final3', step: 3, year: 2550, title: 'THE NEW POWER',
+    question: 'One faction is claiming unprotected planets. What does the council do?',
+    options: [
+      { id: 'unite', label: 'UNITE', desc: 'Work together to prevent the powerful faction from taking control.', words: W('unite|united|together|stop them|stand together|band together|prevent|block|coalition|alliance') },
+      { id: 'expand', label: 'ALLOW EXPANSION', desc: 'Let the powerful faction continue expanding, potentially creating a new dominant power.', words: W('allow|let (?:them|it) (?:expand|grow|continue|keep)|expan|let it go|leave them|their right|fair game') },
+    ],
+  },
+  final4: {
+    id: 'final4', step: 3, year: 2550, title: 'THE UPRISING',
+    question: 'The empire has discovered the rebellion. What does the council do?',
+    options: [
+      { id: 'negotiate', label: 'NEGOTIATE', desc: 'Attempt to resolve the conflict without further destruction.', words: W('negotiat|talk|diplomac|terms|truce|ceasefire|peace|compromise|deal') },
+      { id: 'destroy', label: 'DESTROY THE REBELLION', desc: 'Use force to eliminate the uprising and protect the dominant empire.', words: W('destroy|crush|eliminat|wipe|force|attack|strike|put (?:it|them) down|end them|fight') },
+    ],
+  },
 };
 
 export const optionOf = (d: DecisionId, o: OptionId) => DECISIONS[d].options.find((x) => x.id === o)!;
@@ -89,11 +105,40 @@ export function decisionAt(s: { path: Path }, step: Step): DecisionId | null {
   if (step === 1) return 'contact';
   if (step === 2) return s.path.contact === 'accept' ? 'rights' : 'space';
   const o = outcomeNo(s.path);
-  return o === 1 ? 'final1' : o === 3 ? 'final3' : null;
+  return o === 1 ? 'final1' : o === 3 ? 'final3' : o === 4 ? 'final4' : null;
+}
+
+/** The expanding power (Outcome 3) or dominant empire (Outcome 4), by name. */
+export const powerName = (s: { power?: FactionId | null }) => (s.power ? FACTIONS[s.power].name : 'one faction');
+
+/**
+ * A typed answer in the voting box: the option it means, if it clearly means
+ * one. A number (1/2), the option's name, or plain words all count.
+ */
+export function matchOption(text: string, d: DecisionId): OptionId | null {
+  const t = text.trim().toLowerCase().replace(/[.!?]+$/, '');
+  if (!t) return null;
+  const opts = DECISIONS[d].options;
+  if (/^[12]$/.test(t)) return opts[+t - 1].id;
+  for (const o of opts) if (t === o.label.toLowerCase() || t === o.id) return o.id;
+  const named = opts.filter((o) => t.includes(o.label.toLowerCase()));
+  if (named.length === 1) return named[0].id;
+  return stanceOf(text, d);
 }
 
 /** The second decision's branch letter, for the record. */
 export const branchOf = (p: Path) => (p.contact === 'accept' ? 'A' : p.contact === 'reject' ? 'B' : null);
+
+/**
+ * Outcome 3: aboard the Elysium, envoys earn territory for their faction by
+ * completing tasks (once each). Keyed by the ship spot that offers the task.
+ */
+export const TASKS: Record<string, { title: string; ask: string; done: string; territory: string }> = {
+  'bridge.helm': { title: 'CHART A NEW SYSTEM', ask: 'An unclaimed system sits at the edge of the plot. Plot a safe route to it, and your faction can settle it.', done: 'Route charted. The system is registered to your faction.', territory: 'a newly charted system' },
+  'engineering.reactor': { title: 'POWER A COLONY', ask: 'A frontier colony\'s reactor is failing. Balance the feed from here, and the colony will join your faction\'s territory.', done: 'The colony\'s lights come back on. It signs on with your faction.', territory: 'a frontier colony' },
+  'garden.seedlings': { title: 'SEED A MOON', ask: 'These trays hold the seed stock for a barren moon. Prepare the shipment, and your faction can grow a settlement there.', done: 'The seed stock is on its way. The moon is yours to settle.', territory: 'a seeded moon' },
+};
+export const TASK_IDS = Object.keys(TASKS);
 
 // --------------------------------------------------------------------------- chat → stance
 
@@ -124,7 +169,7 @@ export function introBeats(f: FactionId): Beat[] {
   const d = FACTIONS[f];
   return [
     { scene: 'galaxy', title: '2240', text: 'In 2240, humanity has spread from the Moon to the edge of the Kuiper belt. In all that distance, it has never met anyone.' },
-    { scene: 'arrival', mode: 'approach', text: 'Three days ago, thirty-one vessels crossed the outer markers and stopped just short of human territory. They look grown rather than built, and they carry several kinds of life nobody can name.' },
+    { scene: 'arrival', mode: 'approach', text: 'Three days ago, a mysterious group of 2,240 alien lifeforms arrived near Earth\'s territory in space. Their vessels look grown rather than built, and they carry several kinds of life nobody can name.' },
     { scene: 'arrival', who: 'lumen', text: '...we are many kinds, travelling together. we have come a very long way. we would like to come closer...' },
     { scene: 'arrival', text: 'That is the whole of their message. Their intentions are unknown, and Earth wants an answer.' },
     { scene: 'exterior', text: `Humanity's five factions keep envoys aboard the ark Elysium, at the border. You are ${d.envoyName}, envoy of ${d.name}, and the council is waiting for you.` },
@@ -141,9 +186,9 @@ export function jumpBeats(s: GameState, step: Step): Beat[] {
   ];
   if (step === 2) return [
     { scene: 'frontier', mode: 'race', title: 'TEN YEARS LATER · 2250', text: 'Ten years on, the visitors are a story people tell their children. Humanity has gone back to spreading out.' },
-    { scene: 'frontier', mode: 'race', text: 'Every faction is racing for the same places: the ice moons, the metal-rich asteroids, the few rocks worth building a city on.' },
-    { scene: 'frontier', mode: 'race', text: 'Claims overlap. Patrols shadow each other through the belt. Each faction intends to become the most powerful civilization in space.' },
-    { scene: 'frontier', mode: 'race', text: 'Nobody has fired a shot yet, but every faction has quietly counted its ships. So the question is how space will be won.' },
+    { scene: 'frontier', mode: 'race', text: 'Every faction is competing for the same planets, the same resources and the same territory: the ice moons, the metal-rich asteroids, the few rocks worth building a city on.' },
+    { scene: 'frontier', mode: 'race', text: 'Each faction wants to become the most powerful civilization in space.' },
+    { scene: 'frontier', mode: 'race', text: 'Competition creates growing tension between the factions. Nobody has fired a shot yet, but every faction has counted its ships. How should the factions gain control of space?' },
   ];
   const o = outcomeNo(s.path);
   const title = 'THREE HUNDRED YEARS LATER · 2550';
@@ -158,15 +203,14 @@ export function jumpBeats(s: GameState, step: Step): Beat[] {
     { scene: 'city', mode: 'rebellion', text: 'Now an alien rebellion has begun.' },
   ];
   if (o === 3) return [
-    { scene: 'frontier', mode: 'divided', title, text: 'Three hundred years on, humanity\'s factions each govern their own planetary territory.' },
-    { scene: 'frontier', mode: 'divided', text: 'Trade and travel between the territories continue, and for a long time that was enough.' },
-    { scene: 'frontier', mode: 'fraying', text: 'But the old agreements are breaking down, one clause at a time, and the trust between factions is slowly disappearing.' },
+    { scene: 'frontier', mode: 'divided', title, text: 'Three hundred years on, different civilizations live independently across space, each in its own territory.' },
+    { scene: 'frontier', mode: 'divided', text: 'Technology, resources and knowledge are shared between them, and the smaller civilizations govern themselves.' },
+    { scene: 'frontier', mode: 'divided', text: 'Territory is still earned, not taken. Aboard the Elysium, every envoy can earn more for their faction by completing tasks around the ship.' },
   ];
-  // Outcome 4. The tree gives this branch the same consequence text as Outcome 2.
   return [
-    { scene: 'city', mode: 'control', title, text: 'Aliens have lived under human control for generations.' },
-    { scene: 'city', mode: 'control', text: 'In secret, they have built their own military power.' },
-    { scene: 'city', mode: 'rebellion', text: 'An alien rebellion has begun.' },
+    { scene: 'frontier', mode: 'war', title, text: 'Three hundred years on, space is divided and militarized.' },
+    { scene: 'frontier', mode: 'war', text: 'The factions expanded on their own and claimed the best planets. The smaller civilizations lost their territory.' },
+    { scene: 'frontier', mode: 'war', text: `Military power decides who survives, and war is part of everyday life. ${powerName(s)} rules the largest empire in space.` },
   ];
 }
 
@@ -194,13 +238,27 @@ export function councilOpening(s: GameState, step: Step): { lines: Line[]; view:
     ],
   };
   const o = outcomeNo(s.path);
-  if (o === 1 || o === 3) return {
+  if (o === 1) return {
     view: 'city', mode: 'attack',
     lines: [
       { who: 'kite', text: 'I\'m sorry to open the session with this. There\'s been an attack.' },
       { who: 'kite', text: 'A human extremist group has attacked an alien diplomatic centre. We don\'t have casualty figures yet. I\'m not sure I want them.' },
-      { who: 'lumen', text: o === 1 ? '...we have lived beside you for three hundred years. we demand justice. we will be watching what this council does next...' : '...our people were in that building. our government demands justice. we will be watching what this council does next...' },
+      { who: 'lumen', text: '...we have lived beside you for three hundred years. we demand justice. we will be watching what this council does next...' },
       { who: 'kite', text: 'The alien government demands justice. The council has to answer them.' },
+    ],
+  };
+  if (o === 3) return {
+    view: 'frontier', mode: 'claims',
+    lines: [
+      { who: 'kite', text: `I\'ll be brief. ${powerName(s)} has been claiming unprotected planets. Quietly, one at a time, and it has been building military bases on them.` },
+      { who: 'kite', text: 'Every other civilization at this table is afraid of the same thing: that one power will dominate space again.' },
+    ],
+  };
+  if (o === 4) return {
+    view: 'frontier', mode: 'uprising',
+    lines: [
+      { who: 'kite', text: `A coalition of the weaker factions has been preparing, in secret, to overthrow the dominant empire: ${powerName(s)}.` },
+      { who: 'kite', text: 'The empire has discovered the plan. Fleets are moving on both sides. Conflict is about to break out, and how many of you live through it will depend on what you hold.' },
     ],
   };
   return {
@@ -212,11 +270,11 @@ export function councilOpening(s: GameState, step: Step): { lines: Line[]; view:
   };
 }
 
-/** The tree's unwritten final decision (Outcomes 2 and 4). */
-export const UNRESOLVED = {
-  kicker: 'UNRESOLVED STORY DECISION',
-  title: 'THIS ENDING HAS NOT BEEN WRITTEN',
-  body: 'The decision tree has no final choice or outcome for this branch yet. The story stops here until its ending is decided.',
+/** Outcome 2: there is no final decision. Humanity has lost, and nobody survives. */
+export const NO_OPTION = {
+  kicker: 'NO OPTION',
+  title: 'THERE IS NOTHING LEFT TO DECIDE',
+  body: 'The occupation reaches the Elysium before the council can act. There is no vote to take and nowhere left to go. Nobody aboard survives.',
 };
 
 /** What the council's choice did, played after the votes are revealed. */
@@ -241,11 +299,11 @@ export function consequenceBeats(d: DecisionId, result: OptionId): Beat[] {
       { scene: 'city', mode: 'control', who: 'oru', text: 'So. We live here, and you decide for us. I will not argue. I will only remember who voted for it.' },
     ];
     case 'space:cooperate': return [
-      { scene: 'frontier', mode: 'cooperate', text: 'The factions sign agreements and divide the planets between them. Trade and travel stay open across every border.' },
+      { scene: 'frontier', mode: 'cooperate', text: 'The factions establish separate territories and share their technology, resources and knowledge. The smaller civilizations keep the freedom to govern themselves.' },
       { scene: 'frontier', mode: 'cooperate', who: 'kite', text: 'Seven treaties signed in one afternoon. I\'m fairly sure that\'s a record. I\'m making it one.' },
     ];
     case 'space:compete': return [
-      { scene: 'frontier', mode: 'compete', text: 'The agreements are abandoned. Each faction puts its own power first and competes with the others for control of space.' },
+      { scene: 'frontier', mode: 'compete', text: 'Each faction claims the best planets it can reach. The smaller civilizations begin to lose their territory, and military power becomes essential for survival.' },
       { scene: 'frontier', mode: 'compete', who: 'kite', text: 'I\'ve stopped counting the warships. It wasn\'t helping me sleep, and I don\'t sleep.' },
     ];
     case 'final1:punish': return [
@@ -256,13 +314,21 @@ export function consequenceBeats(d: DecisionId, result: OptionId): Beat[] {
       { scene: 'city', mode: 'peace', text: 'The council avoids any further conflict.' },
       { scene: 'city', mode: 'peace', text: 'Alien communities feel that justice has been denied.' },
     ];
-    case 'final3:punish': return [
-      { scene: 'city', mode: 'punish', text: 'The extremists are held accountable for the attack.' },
-      { scene: 'city', mode: 'punish', text: 'Tensions escalate with those who oppose the decision.' },
+    case 'final3:unite': return [
+      { scene: 'frontier', mode: 'unite', text: 'The other civilizations work together. Their fleets stand between the new bases and the unprotected planets.' },
+      { scene: 'frontier', mode: 'unite', text: 'The powerful faction is stopped before it can take control. Space stays divided between many hands.' },
     ];
-    case 'final3:peace': return [
-      { scene: 'city', mode: 'peace', text: 'The council avoids any further conflict.' },
-      { scene: 'city', mode: 'peace', text: 'Alien communities feel that justice has been denied.' },
+    case 'final3:expand': return [
+      { scene: 'frontier', mode: 'expand', text: 'Nobody stands in the way. The powerful faction keeps expanding, one planet after another.' },
+      { scene: 'frontier', mode: 'expand', text: 'A new dominant power is rising in space, and the smaller civilizations are watching it grow.' },
+    ];
+    case 'final4:negotiate': return [
+      { scene: 'frontier', mode: 'negotiate', text: 'The council sends envoys instead of fleets. The empire and the coalition sit down at the same table.' },
+      { scene: 'frontier', mode: 'negotiate', text: 'The conflict is resolved without further destruction. Not everyone gets what they wanted. Most of them live.' },
+    ];
+    case 'final4:destroy': return [
+      { scene: 'frontier', mode: 'destroy', text: 'The empire strikes first. The coalition\'s fleets are destroyed before they can gather.' },
+      { scene: 'frontier', mode: 'destroy', text: 'The uprising is eliminated and the dominant empire is protected. Only the strongest come through it.' },
     ];
   }
   return [];
@@ -271,16 +337,21 @@ export function consequenceBeats(d: DecisionId, result: OptionId): Beat[] {
 /** An ending's id (for "futures found") and its title on the end card. */
 export function endingOf(p: Path): { id: string; title: string; line: string } {
   const o = outcomeNo(p);
-  if (o === 2 || o === 4) return { id: `o${o}`, title: UNRESOLVED.title, line: UNRESOLVED.body };
-  const f = p.final === 'punish' ? 'punish' : 'peace';
-  const head = o === 1 ? 'Humans and aliens share one society.' : 'Humanity is divided into separate territories.';
-  return {
-    id: `o${o}-${f}`,
-    title: f === 'punish' ? 'PUNISH THE ATTACKERS' : 'PROTECT THE FRAGILE PEACE',
-    line: `${head} ${f === 'punish' ? 'The attackers were held accountable.' : 'The council chose to avoid further conflict.'}`,
+  if (o === 2) return { id: 'o2', title: 'HUMANITY HAS LOST', line: 'The aliens were held under human control for generations. Now they hold humanity. There was no option left, and nobody aboard the Elysium survived.' };
+  const LINES: Record<string, string> = {
+    'o1-punish': 'Humans and aliens share one society. The attackers were held accountable, and tensions rose with the humans who supported them.',
+    'o1-peace': 'Humans and aliens share one society. The council avoided further conflict, and the alien communities feel that justice was denied.',
+    'o3-unite': 'Many civilizations share space. When one tried to take control, the others united and stopped it.',
+    'o3-expand': 'Many civilizations shared space, until one was allowed to keep expanding. A new dominant power has risen.',
+    'o4-negotiate': 'Space is still divided and armed, but the uprising ended at a table instead of a battlefield.',
+    'o4-destroy': 'The rebellion was destroyed and the empire stands. Only those strong enough survived it.',
   };
+  const id = `o${o}-${p.final}`;
+  const f = p.final ?? 'peace';
+  const def = Object.values(DECISIONS).flatMap((d) => d.options).find((x) => x.id === f);
+  return { id, title: def?.label ?? '', line: LINES[id] ?? '' };
 }
-export const ENDING_IDS = ['o1-punish', 'o1-peace', 'o2', 'o3-punish', 'o3-peace', 'o4'];
+export const ENDING_IDS = ['o1-punish', 'o1-peace', 'o2', 'o3-unite', 'o3-expand', 'o4-negotiate', 'o4-destroy'];
 
 // --------------------------------------------------------------------------- voices
 
@@ -296,16 +367,24 @@ export function aiStatement(f: FactionId, o: OptionId): string {
       compete: 'I hate this, but the others are already racing. If the Concord sits out, we\'re choosing to come last.',
       punish: 'If we let this slide, the next group will think it\'s allowed. They go to trial, in public, under our law.',
       peace: 'A trial right now lights a fuse I don\'t think we can put out. We hold the peace first and argue about justice after.',
+      unite: 'Nobody gets to own the sky again. Not them, not us. The Concord says we stand together and stop this now.',
+      expand: "They built those bases while we argued about tariffs. Maybe they earned it. Let them expand, and let's be ready.",
+      negotiate: 'We have buried enough people in this century. Talk first. The Concord will negotiate.',
+      destroy: "They planned a war against us. The Concord won't wait for them to start it. Destroy it.",
     },
     vanta: {
       accept: 'Fine. Let them in where my fleet can see them. That\'s the only kind of welcome I\'ll sign.',
-      reject: 'Thirty-one ships we can\'t read, and you want to wave them through? My answer is no, and I\'ll be giving it from the bridge of a carrier.',
+      reject: 'Two thousand lifeforms we can\'t read, and you want to wave them through? My answer is no, and I\'ll be giving it from the bridge of a carrier.',
       equal: 'Equal rights means equal responsibilities, including the uniform. If they\'ll stand a watch, they can have a vote.',
       control: 'A settlement that won\'t stay inside its own fence doesn\'t need more rights. It needs supervision. Keep them under human control.',
       cooperate: 'A treaty is a ceasefire with better stationery. Still, a ceasefire is cheaper than a war, and I\'ve priced both.',
       compete: 'Space goes to whoever holds it. Vanta intends to hold it. Anyone who disagrees is welcome to come and say so in person.',
       punish: 'Somebody bombed an embassy on our watch. You find them and you put them where they can\'t do it twice.',
       peace: 'If we put those people on trial now, half the colonies riot and my ships are the ones that get sent in. Hold the line. Keep it quiet.',
+      unite: "I've seen this move before. I've made this move before. Unite, now, while they're still spread thin.",
+      expand: "Strength is the only argument space listens to. They've made it. Let them expand.",
+      negotiate: 'My ships are tired, and so am I. Bring the coalition to the table before it costs a fleet. Negotiate.',
+      destroy: "An uprising you don't crush is an uprising you fight twice. Destroy it.",
     },
     halcyon: {
       accept: 'A whole new civilization, with new markets, new materials and an entirely new customer base. I\'m sorry, was there a question? Accept.',
@@ -316,6 +395,10 @@ export function aiStatement(f: FactionId, o: OptionId): string {
       compete: 'Halcyon already owns half the belt. Honestly, competing is just the easiest way to own the other half.',
       punish: 'Investors hate uncertainty. A public trial tells them the law still works. Punish them, loudly.',
       peace: 'A war is very bad for quarterly results. Keep it quiet, keep it calm and keep the trade lanes open.',
+      unite: 'One owner of the whole market is very bad for business. Unite, and keep the competition alive.',
+      expand: "A single strong power means stable prices. I'm not saying I like it. Allow it.",
+      negotiate: "Wars destroy assets. Negotiations redistribute them. I'm in the business of the second one.",
+      destroy: 'Rebellions are expensive and uncertain. A quick, decisive end to it is cheaper for everyone. Destroy it.',
     },
     freehold: {
       accept: 'Out past Mars we take in anybody who can carry their own air. Let them in. They\'ll learn the rest the way we did.',
@@ -326,6 +409,10 @@ export function aiStatement(f: FactionId, o: OptionId): string {
       compete: 'Nobody ever handed the colonies anything. We took it, and we\'ll keep taking it. The Freehold competes.',
       punish: 'Out where I come from, you blow up somebody\'s house and you answer for it. Same rule here.',
       peace: 'Make an example of them and you\'ll make a hundred more just like them. Leave it, and let it cool.',
+      unite: "The colonies know what it's like to be swallowed. We unite, or we're next.",
+      expand: "Out on the edge you respect whoever can hold the ground. Let them expand. We'll take our chances.",
+      negotiate: "Half that coalition is my people. You don't burn them. You talk. Negotiate.",
+      destroy: 'If the empire falls, the edge falls with it. I hate it, but destroy the uprising.',
     },
     archive: {
       accept: 'This is the most important thing that has ever happened to our species, and you\'re asking if we should look at it. Yes. Accept them.',
@@ -336,6 +423,10 @@ export function aiStatement(f: FactionId, o: OptionId): string {
       compete: 'Competition does drive discovery, as much as I hate to admit it. The Archive will compete, and we will publish everything.',
       punish: 'History is very clear on this point. An atrocity left unanswered becomes a precedent. They have to stand trial.',
       peace: 'Every account of the last three centuries says this peace is fragile. A trial now could break it. Protect it first.',
+      unite: 'Every record says the same: one power over all of space ends badly. We have to unite.',
+      expand: 'Perhaps one strong civilization would be more stable than many weak ones. Let them expand, and we will observe.',
+      negotiate: 'The history is clear. Wars like this have no winners, only survivors. Negotiate.',
+      destroy: 'The record also says an uprising left alive will come back stronger. Destroy it, and write down why.',
     },
   };
   return V[f][o];
@@ -358,7 +449,7 @@ export function playerStatement(f: FactionId, kind: 'back' | 'vouch' | 'distrust
 
 /** How a faction's envoy takes the result, by whether they voted for it. */
 export function reaction(f: FactionId, d: DecisionId, result: OptionId, agreed: boolean): string {
-  const k = d === 'final1' || d === 'final3' ? 'final' : d;
+  const k = d.startsWith('final') ? 'final' : d;
   const R: Record<FactionId, Record<string, [string, string]>> = {
     concord: {
       contact: ['Good. Now comes the hard part, which is everything after this.', 'Then we\'ll do it your way. I hope history is generous about it.'],

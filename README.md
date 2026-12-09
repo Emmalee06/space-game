@@ -4,7 +4,7 @@
 
 > **2240. Something has arrived at the edge of human space. How should humanity respond?**
 
-You are the envoy of one of humanity's five factions aboard the ark **Elysium**, the ship where they meet. Thirty-one alien vessels are holding just outside human territory, asking to come in. The council decides, by secret vote, and then lives with the answer: ten years later, and three hundred years after that.
+You are the envoy of one of humanity's five factions aboard the ark **Elysium**, the ship where they meet. A mysterious group of 2,240 alien lifeforms has arrived near Earth's territory in space, asking to come in. The council decides, by secret vote, and then lives with the answer: ten years later, and three hundred years after that.
 
 **Play:** https://space-game-swart-kappa.vercel.app
 
@@ -25,12 +25,17 @@ This is **not** a strategy game. There is no map, no empire and **no timer**. Ev
         B (rejected)  how should factions gain control of space? ..... COOPERATE | COMPETE
 2550  SCENARIO 3  three hundred years later
         Outcome 1 (equal rights)  the extremist attack ........... PUNISH THE ATTACKERS | PROTECT THE FRAGILE PEACE
-        Outcome 2 (human control) the rebellion .................. UNRESOLVED STORY DECISION (no ending written yet)
-        Outcome 3 (cooperate)     the extremist attack ........... PUNISH THE ATTACKERS | PROTECT THE FRAGILE PEACE
-        Outcome 4 (compete)       the rebellion .................. UNRESOLVED STORY DECISION (no ending written yet)
+        Outcome 2 (human control) humanity loses control ......... no option: nobody survives
+        Outcome 3 (cooperate)     a faction claims unguarded worlds  UNITE | ALLOW EXPANSION
+        Outcome 4 (compete)       the weaker factions rise up .... NEGOTIATE | DESTROY THE REBELLION
+                                  (who survives depends on influence)
 ```
 
-Every node is its own decision in `src/game/story.ts`; branches are never merged. Outcomes 2 and 4 have no final decision in the tree yet, so the game shows the crisis and then an **UNRESOLVED STORY DECISION** card instead of inventing one.
+Every node is its own decision in `src/game/story.ts`; branches are never merged.
+
+- **Outcome 2** is deliberately bleak: the council has no vote left to take, and nobody aboard survives. The final board still shows where everyone stood.
+- **Outcome 3:** before the final council, envoys earn territory (+1 influence each) by completing tasks aboard: the helm (chart a system), the reactor (power a colony) and the seed trays (seed a moon). The faction holding the most influence when 2550 begins is the one claiming unprotected planets.
+- **Outcome 4:** the faction holding the most influence when 2550 begins is the dominant empire. At the end, the empire always survives; everyone else survives only with enough influence (at least the table's average if the rebellion is destroyed, or within 3 of it after a negotiation). The winner is whoever survives with the most influence.
 
 ## How a game works
 
@@ -42,11 +47,11 @@ Every node is its own decision in `src/game/story.ts`; branches are never merged
 | --- | --- |
 | **Cinematic** | A few painted shots set the scene (the fleet at the border, the cities, the frontier), with year labels and time jumps. |
 | **Aboard** | Walk the ship. The crew, the visitors living aboard (in the accepted branch) and the other envoys each see things differently. Argue with an envoy, offer a pledge, read someone's sealed orders at the comms array, or open the council relay to make one vote vanish. Type in the chat (**T**) to say where you stand. **GO TO THE COUNCIL** takes you straight to the chamber. |
-| **Council** | When everyone is seated, the council sits. The situation is put to the table, every envoy says where they stand, and you can speak, vouch for or cast doubt on someone, or type your own words. Then everyone votes in secret. The options say what the choice is, never what it will cause. |
+| **Council** | When everyone is seated, the council sits. The situation is put to the table, every envoy says where they stand, and you can vouch for or cast doubt on another envoy. Then the decision is put to you once, in one box: click an option, press its number, or type your answer in plain words and press Enter. Everyone votes in secret, and the story moves on only when every player has voted. The chat (**T**) is separate and never counts as a vote. The options say what the choice is, never what it will cause. |
 | **Reveal** | Every vote is shown, then the result (ties go to the side holding more influence), pledges kept or broken, sabotage, anyone who said one thing and voted another, two envoys' reactions, and who gained or lost influence and why. Then the consequence plays out. |
 | **Ending** | The outcome, the path you took, and the winner: everyone's influence with the hidden parts (sealed orders carried out, sabotage nobody saw) finally counted. |
 
-**Influence.** Everyone starts at 5. Voting with the council (+2), calling it right in public (+1), winning an envoy over (+1), keeping a pledge (+1) and being vouched for (+1) raise it. Breaking a pledge (−1), being doubted (−1), arguing one way and voting the other (−2) and being caught sabotaging (−3) lower it. Sealed orders carried out are worth +4 at the end.
+**Influence.** Everyone starts at 5. Voting with the council (+2), calling it right in public (+1), winning an envoy over (+1), keeping a pledge (+1) and being vouched for (+1) raise it. Breaking a pledge (−1), being doubted (−1), arguing one way and voting the other (−2) and being caught sabotaging (−3) lower it. In 2550, the expanding power or empire gains 3 if it gets its way and loses 2 if it doesn't. Sealed orders carried out are worth +4 at the end.
 
 **Controls:** **WASD** / arrows (Shift to hurry) or click to walk. **E** talks and uses things. **T** speaks aloud. **Tab** opens your notes.
 

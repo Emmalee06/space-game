@@ -29,18 +29,34 @@ export function aiChoice(s: GameState, f: FactionId, d: DecisionId): OptionId {
       score.cooperate = p.openness * 0.8 + p.care * 0.6 + n();
       score.compete = p.aggression * 0.9 + p.greed * 0.6 + n();
       break;
+    case 'final3': {
+      // The rising power wants to keep expanding; the others mostly want to stop it.
+      const mine = s.power === f;
+      score.unite = (mine ? 0 : p.care * 0.6 + p.openness * 0.5 + 0.3) + n();
+      score.expand = (mine ? 2 : p.greed * 0.5 + p.aggression * 0.3) + n();
+      break;
+    }
+    case 'final4': {
+      // The empire wants the rebellion gone; the weaker factions would rather talk.
+      const mine = s.power === f;
+      score.negotiate = (mine ? 0 : p.care * 0.6 + p.openness * 0.5 + 0.3) + n();
+      score.destroy = (mine ? 2 : p.aggression * 0.8 + p.greed * 0.2) + n();
+      break;
+    }
     default:
       score.punish = p.aggression * 0.6 + p.care * 0.5 + n();
       score.peace = p.openness * 0.5 + (1 - p.aggression) * 0.6 + n();
   }
   const ob = OBJECTIVES[s.secret.objectives[f]];
-  if (ob?.wants?.decisions.includes(d)) score[ob.wants.option] = (score[ob.wants.option] ?? 0) + 1.2;
+  const want = ob?.wants?.[d];
+  if (want) score[want] = (score[want] ?? 0) + 1.2;
   // Orders about an earlier choice colour the later ones: whoever wanted the door shut wants control after.
   if (d === 'rights' && ob?.id === 'border') score.control = (score.control ?? 0) + 0.5;
   if (d === 'rights' && ob?.id === 'welcome') score.equal = (score.equal ?? 0) + 0.5;
   return (Object.entries(score) as [OptionId, number][]).sort((a, b) => b[1] - a[1])[0][0];
 }
 
+const decisionOf = (o: OptionId) => (Object.keys(DECISIONS) as DecisionId[]).find((d) => DECISIONS[d].options.some((x) => x.id === o));
 const otherOption = (d: DecisionId, o: OptionId) => DECISIONS[d].options.find((x) => x.id !== o)!.id;
 
 /** Will an AI faction pledge its vote to `choice` alongside `with_`? */
@@ -48,7 +64,9 @@ export function aiAccepts(s: GameState, f: FactionId, with_: FactionId, choice: 
   const p = FACTIONS[f].ai;
   if (s.secret.leans[f] === choice) return rand(s) < 0.9;
   const ob = OBJECTIVES[s.secret.objectives[f]];
-  if (ob?.wants?.option && ob.wants.option !== choice && DECISIONS[ob.wants.decisions[0]].options.some((o) => o.id === choice)) {
+  const d = decisionOf(choice);
+  const want = d ? ob?.wants?.[d] : undefined;
+  if (want && want !== choice) {
     // It would mean voting against its own orders. Unless it plans to break its word anyway.
     return ob.id === 'knife' || rand(s) < 0.05;
   }
@@ -70,7 +88,8 @@ export function aiPersuaded(s: GameState, target: FactionId, by: FactionId, d: D
   if (s.secret.leans[target] === choice) return true;
   const p = FACTIONS[target].ai;
   const ob = OBJECTIVES[s.secret.objectives[target]];
-  const against = !!ob?.wants?.decisions.includes(d) && ob.wants.option !== choice;
+  const want = ob?.wants?.[d];
+  const against = !!want && want !== choice;
   const chance = Math.max(0.08, Math.min(0.85, 0.25 + p.openness * 0.4 + s.trust[target][by] * 0.09 - p.aggression * 0.1 - (against ? 0.3 : 0)));
   return rand(s) < chance;
 }
@@ -80,7 +99,7 @@ export function aiSwayedByChat(s: GameState, target: FactionId, by: FactionId, d
   if (s.secret.leans[target] === choice) return false;
   const p = FACTIONS[target].ai;
   const ob = OBJECTIVES[s.secret.objectives[target]];
-  if (ob?.wants?.decisions.includes(d) && ob.wants.option === otherOption(d, choice)) return rand(s) < 0.04;
+  if (ob?.wants?.[d] === otherOption(d, choice)) return rand(s) < 0.04;
   return rand(s) < Math.max(0.04, Math.min(0.5, 0.1 + p.openness * 0.25 + s.trust[target][by] * 0.07 - p.aggression * 0.1));
 }
 

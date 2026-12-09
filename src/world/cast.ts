@@ -2,7 +2,7 @@ import { aiChoice } from '../game/ai';
 import { ENVOY_OF, FACTIONS, FACTION_OF } from '../game/factions';
 import { currentDecision, stepOf } from '../game/game';
 import { OBJECTIVES } from '../game/objectives';
-import { DECISIONS, jumpBeats, optionOf, outcomeNo } from '../game/story';
+import { DECISIONS, TASKS, jumpBeats, optionOf, outcomeNo, powerName } from '../game/story';
 import type { FactionId, GameState, OptionId, PrivateView, Speaker } from '../game/types';
 import { FACTION_IDS } from '../game/types';
 import type { WalkerId } from './assets';
@@ -32,7 +32,7 @@ export function ctxOf(s: GameState): Ctx {
   return o ? (`O${o}` as Ctx) : '';
 }
 /** The visitors live aboard in the accepted branch. */
-const aliensAboard = (c: Ctx) => c === '2A' || c === 'O1' || c === 'O2' || c === 'O4';
+const aliensAboard = (c: Ctx) => c === '2A' || c === 'O1' || c === 'O2';
 
 export const INFO: Record<WalkerId, { name: string; role: string; accent: string }> = {
   varga: { name: 'Director Varga', role: 'The Concord', accent: '#5ee8f0' },
@@ -64,10 +64,10 @@ export function castFor(s: GameState): CastMember[] {
   if (aliensAboard(c)) {
     // The visitors aboard: in the garden, the crew ring, the observatory.
     out.push(at('oru', 'garden', 200, 460, 24));
-    out.push(at('nim', c === 'O2' || c === 'O4' ? 'lower' : 'garden', c === 'O2' || c === 'O4' ? 520 : 80, c === 'O2' || c === 'O4' ? 760 : 300, 30));
+    out.push(at('nim', c === 'O2' ? 'lower' : 'garden', c === 'O2' ? 520 : 80, c === 'O2' ? 760 : 300, 30));
   }
   // The visitors' envoy, come to demand justice after the attack.
-  if (c === 'O1' || c === 'O3') out.push(at('lumen', 'observatory', 120, 420, 26));
+  if (c === 'O1') out.push(at('lumen', 'observatory', 120, 420, 26));
   // AI envoys: out and about between councils (go and find them), at the table otherwise.
   const spots: Record<FactionId, [string, number, number][]> = {
     concord: [['concourse', 600, 760], ['observatory', 160, 300]],
@@ -127,8 +127,8 @@ export function crewTalk(key: CastKey, s: GameState, _me: FactionId, mem: Memory
         ['The telescope in the observatory shows the claims as they stand. It\'s rather a lot of colours.']],
       O1: [['Three hundred years. I\'ve kept every set of minutes. The attack was this morning. The council meets as soon as you\'re all seated.'], ['Lumen is aboard, in the observatory. I\'d listen to them, if I were you. I\'m not you, so I\'ll listen for both of us.']],
       O2: [['I have kept this ship running for three hundred years, and I have never been afraid aboard it until today.'], ['The council meets in the chamber. I don\'t know what it can decide any more, but it\'s meeting.']],
-      O3: [['Three hundred years of borders. The attack was this morning, and the council meets as soon as you\'re all seated.'], ['The territories are recalling their ambassadors one by one. You might be the last council that meets in full.']],
-      O4: [['I have kept this ship running for three hundred years, and I have never been afraid aboard it until today.'], ['The council meets in the chamber. I don\'t know what it can decide any more, but it\'s meeting.']],
+      O3: [[`Three hundred years of separate territories, and shared everything else. ${powerName(s)} has been busy, though. The council meets as soon as you\'re all seated.`], ['Before you sit: there\'s territory to be earned aboard. The helm, the reactor and the seed trays all have work your faction can claim. Each job is worth influence.']],
+      O4: [['Space is armed to the teeth, and this ship is one of the last neutral places left in it. The council meets as soon as you\'re all seated.'], [`${powerName(s)} holds the largest empire there is. Everyone else holds what they can. I would hold on to your influence, if I were you. It may decide who lives.`]],
     },
     bram: {
       '2A': [['Two of my best fitters are visitors now. They can hear a bearing going bad from three decks away.', 'Mind you, half the crew still won\'t share a lift with them.'],
@@ -137,8 +137,8 @@ export function crewTalk(key: CastKey, s: GameState, _me: FactionId, mem: Memory
         ['Vanta asked me how fast the Elysium could leave the border if it had to. I said I\'d have to check. I didn\'t check.']],
       O1: [['My grandmother fitted this reactor. Her apprentice was one of the visitors. Mine is too.', 'After this morning, though, I\'ve had to put a lock on the relay for the first time in a hundred years.']],
       O2: [['They\'ve taken the engine decks on half the stations in the system. Not this one. Not yet.', 'If they come for this one, I\'m not going to fight them. I\'m going to make tea and hope.']],
-      O3: [['The parts we need come from three different territories now. Two of them have stopped shipping to the third.', 'I\'ve got a relay to look after and nothing to fix it with.']],
-      O4: [['They\'ve taken the engine decks on half the stations in the system. Not this one. Not yet.', 'If they come for this one, I\'m not going to fight them. I\'m going to make tea and hope.']],
+      O3: [['Parts from every territory, plans from every territory. Sharing technology was the best idea anyone ever had.', 'One of the colonies needs its reactor balanced, if you\'re after territory. The panel\'s right there.']],
+      O4: [['Every faction\'s shipyard is working three shifts. Mine is the only engine room in the system that isn\'t building a warship.', 'If the fighting reaches this ship, I\'ll keep the lights on for whoever\'s left.']],
     },
     dov: {
       '2A': [['I had to learn eleven new recipes. Some of them want their soup cold. Some of them want it alive. I drew the line at alive.'],
@@ -147,8 +147,8 @@ export function crewTalk(key: CastKey, s: GameState, _me: FactionId, mem: Memory
         ['There are rumours in the mess that Halcyon already owns half the asteroids it\'s claiming. Rumours in the mess are right about half the time.']],
       O1: [['My family has fed this council for nine generations. My great-great-something started the soup.', 'The mixed tables were always the loudest in here. Tonight nobody\'s talking.']],
       O2: [['Half the ration lines on Earth are run by them now. The other half are run by people who used to run this ship.', 'I\'m still making soup. Somebody has to.']],
-      O3: [['The soup used to have spices from four territories. Now it\'s got two. It\'s fine. It\'s a bit sad.']],
-      O4: [['Half the ration lines on Earth are run by them now. The other half are run by people who used to run this ship.', 'I\'m still making soup. Somebody has to.']],
+      O3: [['The soup has spices from every territory in it. Seven of them. Possibly too many.', 'The little civilizations out past the belt send the best ones. They run themselves out there, and their cooking shows it.']],
+      O4: [['Rations are tight. Every ship in the system is feeding soldiers first.', 'I\'m still making soup. Somebody has to.']],
     },
     pell: {
       '2A': [['There was a fight in the concourse last week. A human threw the first punch. I wrote it up, and I got letters about that.'],
@@ -157,26 +157,23 @@ export function crewTalk(key: CastKey, s: GameState, _me: FactionId, mem: Memory
         ['Somebody has been walking the Engineering deck at odd hours. I\'d like to know who.']],
       O1: [['They tell me the attackers trained in the outer colonies. People already think I\'m going to start searching every human who walks past.', 'I\'m not going to do that. Probably not.']],
       O2: [['The ship\'s neutral. That\'s the only reason we\'re still flying our own flag.', 'If the council can\'t hold this room, I\'ll hold the doors myself. That\'s all I\'ve got left.']],
-      O3: [['Three of the territories have stopped sharing security bulletins. So now I find things out by watching the news, the same as everyone else.']],
-      O4: [['The ship\'s neutral. That\'s the only reason we\'re still flying our own flag.', 'If the council can\'t hold this room, I\'ll hold the doors myself. That\'s all I\'ve got left.']],
+      O3: [[`${powerName(s)} has new bases on three planets nobody was guarding. They\'re calling them weather stations. Weather stations don\'t have gun ports.`]],
+      O4: [['Two of the weaker factions\' security teams stopped talking to me last week. Then they started talking to each other.', 'Something is about to happen. I\'d like to be standing somewhere else when it does.']],
     },
     oru: {
       '2A': [['We were told this land, and then we needed a little more. In our language, those are the same sentence. I am learning that in yours they are not.'],
         ['Some of your people have been very kind to us. Some of them throw things. We are trying to remember the kind ones.']],
       O1: [['My grandmother sat in this garden when your council made us equal. I have her chair.', 'Some of yours are afraid they are disappearing into us. We are not trying to swallow anyone. I don\'t know how to make them believe that.']],
       O2: [['Hrrm. You want to know if I knew. I knew. All of us knew, for a very long time.', 'You held us for generations. You can\'t be surprised that we learned to hold things too.']],
-      O4: [['Hrrm. You want to know if I knew. I knew. All of us knew, for a very long time.', 'You held us for generations. You can\'t be surprised that we learned to hold things too.']],
     },
     nim: {
       '2A': [['Your air is very dry. I mist myself every hour. People stare at me, but I\'d rather be stared at than crack.'],
         ['There\'s a march on Earth today. Someone sent me a picture of a sign. It had a drawing of me on it, and it wasn\'t a kind drawing.']],
       O1: [['I\'m a quarter human, on my mother\'s side. Nobody believes me until I sneeze.']],
       O2: [['They told us to stay below decks until the council decides something. Who told you? I can\'t say.']],
-      O4: [['They told us to stay below decks until the council decides something. Who told you? I can\'t say.']],
     },
     lumen: {
       O1: [['...we have lived three hundred years among you. we asked once for very little. we ask now for justice...'], ['...what you decide will tell us what kind of people we live among...']],
-      O3: [['...our people were in that building. we were your guests, across your borders...'], ['...we do not ask you to be cruel. we ask you to be fair. we will know the difference...']],
     },
   };
   const out: string[] = [];
@@ -205,16 +202,16 @@ export function envoyTalk(sp: Speaker, f: FactionId, s: GameState, me: FactionId
   const lean = s.phase.kind === 'explore' ? guessLean(s, f) : null;
   const d = currentDecision(s);
   if (!lean || !d) {
-    lines.push(mood ?? (outcomeNo(s.path) === 2 || outcomeNo(s.path) === 4 ? 'I don\'t know what the council can do any more. I\'m going to the chamber anyway.' : 'The council will sit soon. Everyone\'s circling.'));
+    lines.push(mood ?? (outcomeNo(s.path) === 2 ? 'I don\'t know what the council can do any more. I\'m going to the chamber anyway.' : 'The council will sit soon. Everyone\'s circling.'));
     return { lines, lean: null };
   }
   const label = optionOf(d, lean).label.toLowerCase();
   const view: Record<FactionId, Partial<Record<string, string>>> = {
-    concord: { rights: 'Nine cities had marches this week. And every one of those marchers votes.', space: 'Everybody wants to lead humanity into space. Nobody wants to be the first one to say how.', final1: 'Three hundred years of living together, and a handful of people tried to undo it in a single morning.', final3: 'If the territories answer this attack separately, there won\'t be anything left for this council to hold together.' },
-    vanta: { rights: 'That settlement crossed a line. A real one, on a real map. Lines are how my job works.', space: 'My fleet can hold any rock you point at. What I want to know is who\'s pointing.', final1: 'Somebody planned this, and somebody paid for it. I want names.', final3: 'If we look weak now, every territory in the system will test us before the year is out.' },
-    halcyon: { rights: 'The visitors make up eleven percent of my workforce. I\'d rather keep them, and I\'d rather keep them calm.', space: 'Every asteroid in the belt is somebody\'s quarterly target. Mine, mostly.', final1: 'The markets fell eight percent this morning. People always think I\'m joking when I say that.', final3: 'Three trade agreements were suspended this morning. I had lunch plans.' },
-    freehold: { rights: 'That settlement is right next to ours. My people see it every day, and the people deciding this never will.', space: 'The colonies were out here before anyone thought space was worth fighting over.', final1: 'They\'re saying the attackers came from the colonies. Some of them did. That doesn\'t mean all of us did.', final3: 'The Freehold border is the closest one to the attack. Whatever happens next, it happens to us first.' },
-    archive: { rights: 'Every civilization in the record has faced this question. Most of them got it wrong.', space: 'The records are clear about what races like this tend to become.', final1: 'Three hundred years of shared history. I have all of it. I never thought I\'d be reading it as evidence.', final3: 'The agreements between the territories were built to last. I helped draft some of them. They\'re failing anyway.' },
+    concord: { rights: 'Nine cities had marches this week. And every one of those marchers votes.', space: 'Everybody wants to lead humanity into space. Nobody wants to be the first one to say how.', final1: 'Three hundred years of living together, and a handful of people tried to undo it in a single morning.', final3: 'We shared everything for three hundred years. Now somebody is building bases on planets nobody was guarding.', final4: 'There is a coalition and there is an empire, and the Concord has friends in both. I hate this.' },
+    vanta: { rights: 'That settlement crossed a line. A real one, on a real map. Lines are how my job works.', space: 'My fleet can hold any rock you point at. What I want to know is who\'s pointing.', final1: 'Somebody planned this, and somebody paid for it. I want names.', final3: 'Bases on unprotected planets. I know exactly what that is, because it\'s what I would do.', final4: 'An uprising is a war that hasn\'t admitted it yet. I want to know which side of the line I\'m standing on.' },
+    halcyon: { rights: 'The visitors make up eleven percent of my workforce. I\'d rather keep them, and I\'d rather keep them calm.', space: 'Every asteroid in the belt is somebody\'s quarterly target. Mine, mostly.', final1: 'The markets fell eight percent this morning. People always think I\'m joking when I say that.', final3: 'One owner of every market. My accountants are delighted. My strategists are terrified.', final4: 'Wars are bad for business, except the ones you win quickly. This one won\'t be quick.' },
+    freehold: { rights: 'That settlement is right next to ours. My people see it every day, and the people deciding this never will.', space: 'The colonies were out here before anyone thought space was worth fighting over.', final1: 'They\'re saying the attackers came from the colonies. Some of them did. That doesn\'t mean all of us did.', final3: 'The planets they\'re taking are the ones next to ours. Unprotected, they call them. We call them neighbours.', final4: 'Half the coalition is colonies that lost their land. I don\'t blame them for wanting it back.' },
+    archive: { rights: 'Every civilization in the record has faced this question. Most of them got it wrong.', space: 'The records are clear about what races like this tend to become.', final1: 'Three hundred years of shared history. I have all of it. I never thought I\'d be reading it as evidence.', final3: 'The record shows how every dominant power in history began. Quietly, with a few bases nobody was watching.', final4: 'Every empire in the record faced a night like this one. Very few of them survived it unchanged.' },
   };
   const k = d;
   const v = view[f][k];
@@ -238,7 +235,9 @@ export const WALKER_OF = (f: FactionId) => ENVOY_OF[f] as WalkerId;
 
 export type SpotUse =
   | { kind: 'text'; title: string; lines: string[] }
-  | { kind: 'seat' } | { kind: 'tamper' } | { kind: 'intercept' } | { kind: 'telescope' };
+  | { kind: 'seat' } | { kind: 'tamper' } | { kind: 'intercept' } | { kind: 'telescope' }
+  /** Outcome 3: a job aboard that earns your faction territory. */
+  | { kind: 'task'; id: string; title: string; ask: string; done: string };
 
 export function useSpot(area: string, id: string, s: GameState, me: FactionId, priv: PrivateView | null): SpotUse {
   const T = (title: string, ...lines: string[]): SpotUse => ({ kind: 'text', title, lines: lines.filter(Boolean) });
@@ -246,23 +245,25 @@ export function useSpot(area: string, id: string, s: GameState, me: FactionId, p
   const scheming = k === 'explore' && !!d;
   const year = stepOf(s) === 3 ? 2550 : stepOf(s) === 2 ? 2250 : 2240;
   const record = s.outcomes.map((o) => `${DECISIONS[o.decision].year} · ${DECISIONS[o.decision].title}: the council voted to ${optionOf(o.decision, o.result).label.toLowerCase()}.`);
+  const job = TASKS[`${area}.${id}`];
+  if (job && c === 'O3' && k === 'explore' && !s.tasks[me]?.includes(`${area}.${id}`)) return { kind: 'task', id: `${area}.${id}`, ...job };
   switch (`${area}.${id}`) {
     case 'council.seat': return k === 'explore' ? { kind: 'seat' } : T('YOUR SEAT', `${FACTIONS[me].name}, carved into the armrest.`);
     case 'engineering.relay': return scheming && !priv?.used.includes('tamper') ? { kind: 'tamper' } : T('COUNCIL RELAY', 'Every vote cast in the chamber runs through this cabinet.', priv?.used.includes('tamper') ? 'The panel you opened has been screwed shut again.' : 'The access panel is sealed.');
     case 'bridge.comms': return scheming && !priv?.used.includes('intercept') ? { kind: 'intercept' } : T('COMMS ARRAY', 'Every faction\'s traffic home passes through here, encrypted. Mostly.', priv?.used.includes('intercept') ? 'Someone has changed the keys since you were last here.' : '');
-    case 'observatory.telescope': return stepOf(s) > 1 ? { kind: 'telescope' } : T('TELESCOPE', 'Thirty-one grown hulls, holding just outside the markers.');
+    case 'observatory.telescope': return stepOf(s) > 1 ? { kind: 'telescope' } : T('TELESCOPE', 'Grown hulls carrying 2,240 lifeforms, holding just outside the markers.');
     case 'concourse.plaque': return T('DEDICATION', 'THE ARK ELYSIUM. Neutral ground at the edge of human space.', c === 'O2' || c === 'O4' ? 'Someone has scratched underneath it: "still?"' : 'Someone has scratched underneath it: "for now".');
     case 'concourse.notices': return T(`NOTICE BOARD · ${year}`, ...({
       '2A': ['WELCOME, NEW CREW. Translation lenses are available from the quartermaster. (Dov)', 'Handwritten, half torn off: "SEND THEM BA—"'],
       '2B': ['FACTION TEAMS: please keep to your assigned decks. (Pell)', 'A Halcyon advert: "THE BELT IS OPEN FOR BUSINESS. YOURS, IF YOU\'RE QUICK."'],
       O1: ['MIXED-CREW SOCIAL, THURSDAY. (Cancelled.)', 'A printed flyer: "WHO ARE WE NOW? ASK YOURSELF." There\'s a boot print on it.'],
       O2: ['ALL CREW: REMAIN ABOARD UNTIL FURTHER NOTICE. (KITE)', 'Someone has pinned up a list of names. You don\'t read it all the way to the end.'],
-      O3: ['TERRITORIAL TRAVEL PERMITS ARE NOW REQUIRED FOR ALL SHORE LEAVE.', 'Underneath, in pencil: "since when?"'],
-      O4: ['ALL CREW: REMAIN ABOARD UNTIL FURTHER NOTICE. (KITE)', 'Someone has pinned up a list of names. You don\'t read it all the way to the end.'],
+      O3: ['TERRITORY OFFICE: jobs at the helm, the reactor and the seed trays earn your faction new land. One claim per job, per faction.', 'Underneath, in pencil: "who\'s building on the unguarded ones?"'],
+      O4: ['ALL CREW: REMAIN ABOARD UNTIL FURTHER NOTICE. (KITE)', 'A conscription notice from every faction, pinned one on top of the other.'],
       '': ['The council convenes in the main chamber. Soup in the crew mess. (Dov)'],
     } as Record<Ctx, string[]>)[c]);
     case 'concourse.archive': return T('COUNCIL ARCHIVE', ...(record.length ? record : ['No decisions recorded yet.']));
-    case 'bridge.helm': return T('HELM', c === '2B' || c === 'O3' ? 'Holding station on the border. Four faction patrols on the plot, all keeping their distance.' : c === 'O2' || c === 'O4' ? 'Holding station. Alien warships on the plot. They haven\'t hailed us.' : 'Holding station on the border. Traffic in and out of human space is heavy and normal.');
+    case 'bridge.helm': return T('HELM', c === '2B' || c === 'O3' ? 'Holding station on the border. Four faction patrols on the plot, all keeping their distance.' : c === 'O4' ? 'Holding station. Two fleets on the plot, gathering on opposite sides of the system.' : c === 'O2' ? 'Holding station. Alien warships on the plot. They haven\'t hailed us.' : 'Holding station on the border. Traffic in and out of human space is heavy and normal.');
     case 'bridge.log': return T('CAPTAIN\'S LOG', 'Day 1, 2240. The envoys arrived. Varga brought paperwork, Halloran brought a bodyguard and Quill brought a lawyer.', ...record);
     case 'council.rose': return T('THE ROSE WINDOW', 'Five petals for five factions.', aliensAboard(c) ? 'Somebody has added a sixth petal in paint. It\'s been there long enough that nobody remembers who did it.' : 'One petal is a slightly different colour. Nobody agrees which one.');
     case 'observatory.bench': return T('THE BENCH', 'You sit. Space goes on doing what it does. For a moment nothing needs deciding.');
@@ -272,8 +273,8 @@ export function useSpot(area: string, id: string, s: GameState, me: FactionId, p
       '2B': ['A painted map of human space, with five colours fighting over the edges.'],
       O1: ['Three hundred years of hands, painted over and over each other. You can\'t tell any more which ones are human.'],
       O2: ['The mural has been painted over in grey. Through the grey, you can still see the outline of a hand.'],
-      O3: ['A map of the territories. Somebody has scratched out the lines between them.'],
-      O4: ['The mural has been painted over in grey. Through the grey, you can still see the outline of a hand.'],
+      O3: ['A map of the territories, every one a different colour. Somebody has painted one colour creeping into the others.'],
+      O4: ['A map of space, painted over in one empire\'s colour. Small hands have scratched their own colours back in at the edges.'],
       '': ['Blank. The paint is fresh.'],
     } as Record<Ctx, string[]>)[c]);
     case 'quarters.bunk': return T('YOUR BUNK', 'It\'s narrow and clean, and the pillow has the ship\'s crest on it.');
@@ -284,7 +285,7 @@ export function useSpot(area: string, id: string, s: GameState, me: FactionId, p
     }
     case 'engineering.reactor': return T('REACTOR', 'It hums at a pitch you can feel in your teeth.');
     case 'engineering.desk': return T('WORKBENCH', 'Bram\'s bench. A half-built music box, three spanners and a cup of tea that went cold a long time ago.');
-    case 'garden.window': return T('THE ROUND WINDOW', c === '2B' || c === 'O3' ? 'Out there are the worlds everyone is claiming. Up close they just look like rocks.' : 'Earth, small and blue. Somewhere down there, people are deciding what to think of all this.');
+    case 'garden.window': return T('THE ROUND WINDOW', c === '2B' || c === 'O3' || c === 'O4' ? 'Out there are the worlds everyone is claiming. Up close they just look like rocks.' : 'Earth, small and blue. Somewhere down there, people are deciding what to think of all this.');
     case 'garden.seedlings': return T('SEED TRAYS', aliensAboard(c) ? 'Human seedlings and visitor seedlings, sharing one tray. The visitor ones lean towards the human ones.' : 'Seed trays, labelled in five factions\' handwriting.');
     case 'garden.pond': return T('THE STILL POOL', 'If you look into it for long enough, your reflection looks back.');
   }

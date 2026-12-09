@@ -2,7 +2,7 @@
 
 ## v0.5: the ship and the council ✅
 - [x] First-contact story as a decision tree: 2240 → 2250 → 2550, four outcomes, influence and a winner
-- [ ] Final decisions and endings for Outcomes 2 and 4 (unresolved in the story tree)
+- [x] Final decisions for Outcomes 3 (unite | allow expansion) and 4 (negotiate | destroy, survival by influence); Outcome 2 ends with no option
 - [x] No strategy layer, no map, no resources, no timers
 - [x] Walkable ship in layered pixel art (eight rooms on two decks), crew and envoys with directional walk and idle animations
 - [x] Council chamber as a scene: every member at the table, several camera angles, visual-novel dialogue box, choices in place

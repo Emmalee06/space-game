@@ -133,8 +133,10 @@ export class Hud {
   /**
    * The decision: the dialogue box becomes the choices, in place. Short
    * options, no spoilers, and no clock: it waits for as long as you think.
+   * With `typed`, the box also has a text field: what you type and send with
+   * Enter is read and matched to an option, and counts exactly like a click.
    */
-  choose(prompt: string, options: { id: string; label: string; desc?: string }[], tok: Token): Promise<string | null> {
+  choose(prompt: string, options: { id: string; label: string; desc?: string }[], tok: Token, typed?: { placeholder: string; match: (text: string) => string | null; miss: string }): Promise<string | null> {
     return new Promise((resolve) => {
       const box = el('div', 'choices no-advance');
       const head = el('div', 'choices-head');
@@ -175,6 +177,32 @@ export class Hud {
       };
       setTimeout(() => window.addEventListener('keydown', key, true), 250);
       box.append(head, list);
+      if (typed) {
+        const row = el('div', 'choice-typed no-advance');
+        const input = el('input', 'choice-input') as HTMLInputElement;
+        input.type = 'text';
+        input.maxLength = 160;
+        input.placeholder = typed.placeholder;
+        input.setAttribute('aria-label', 'Type your answer');
+        const send = el('button', 'choice-send', 'ANSWER ⏎');
+        const hint = el('div', 'choice-hint dim');
+        const submit = () => {
+          if (finished) return;
+          const id = typed.match(input.value);
+          const i = options.findIndex((o) => o.id === id);
+          if (i < 0) { hint.textContent = input.value.trim() ? typed.miss : 'Type an answer first.'; audio.sfx('select'); input.focus(); return; }
+          input.disabled = true;
+          sel = i; paint();
+          pick(i);
+        };
+        input.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') { e.preventDefault(); submit(); }
+        });
+        send.addEventListener('click', submit);
+        row.append(input, send);
+        box.append(row, hint);
+      }
       this.console.replaceChildren(box);
       paint();
     });

@@ -1,8 +1,8 @@
 import { aiAccepts, aiBetrays, aiChatReply, aiChoice, aiPersuaded, aiSwayedByChat } from './ai';
 import { FACTIONS } from './factions';
 import { OBJECTIVES, OBJECTIVE_BONUS, dealObjectives, lastStance } from './objectives';
-import { DECISIONS, aiStatement, decisionAt, playerStatement, stanceOf } from './story';
-import type { Alliance, DecisionId, FactionId, GameState, OptionId, PrivateView, Seat, Statement, Step } from './types';
+import { DECISIONS, TASKS, TASK_IDS, aiStatement, decisionAt, outcomeNo, playerStatement, stanceOf } from './story';
+import type { Alliance, DecisionId, FactionId, FinalId, GameState, OptionId, PrivateView, Seat, Statement, Step } from './types';
 import { FACTION_IDS, MAX_STATEMENTS, START_INFLUENCE } from './types';
 import { deed, rand, reputation, trust } from './util';
 
@@ -15,8 +15,8 @@ import { deed, rand, reputation, trust } from './util';
  *   intro → council(1) → reveal(1) → explore(2) → council(2) → reveal(2)
  *         → explore(3) → council(3) → reveal(3) → ending
  *
- * (When the tree has no final decision, council(3) is the crisis alone and
- * goes straight to the ending once everyone has seen it.)
+ * (Outcome 2 has no final decision: council(3) is the crisis alone and goes
+ * straight to the ending once everyone has seen it.)
  */
 
 export type Action =
@@ -38,30 +38,33 @@ export type Action =
   /** Listen in at the comms array: read the target's sealed orders. Once per game. */
   | { type: 'intercept'; target: FactionId }
   /** Something said aloud in the chat (the host turns public chat into this). */
-  | { type: 'chat'; text: string };
+  | { type: 'chat'; text: string }
+  /** 2550, Outcome 3: complete a task aboard to earn territory (once per task). */
+  | { type: 'task'; id: string };
 
 /** Where each player's avatar was when an action happened (the host knows from position messages). */
 export interface ActCtx { areas?: Partial<Record<FactionId, string>>; name?: string }
 
 /** Influence values, in one place so they are easy to read and tune. */
-export const INF = { majority: 2, called: 1, twoFaced: -2, wonOver: 1, kept: 1, broke: -1, caught: -3, silenced: 1, vouch: 1, doubt: -1 };
+export const INF = { majority: 2, called: 1, twoFaced: -2, wonOver: 1, kept: 1, broke: -1, caught: -3, silenced: 1, vouch: 1, doubt: -1, task: 1, powerWins: 3, powerLoses: -2 };
 
 export function createGame(seats: Seat[], seed: number): GameState {
   const trustM = {} as GameState['trust'];
   const deeds = {} as GameState['deeds'];
   const intel = {} as Record<FactionId, string[]>;
   const used = {} as Record<FactionId, ('tamper' | 'intercept')[]>;
+  const tasks = {} as Record<FactionId, string[]>;
   const influence = {} as Record<FactionId, number>;
   for (const f of FACTION_IDS) {
     trustM[f] = {} as Record<FactionId, number>;
     for (const g of FACTION_IDS) trustM[f][g] = 0;
-    deeds[f] = []; intel[f] = []; used[f] = []; influence[f] = START_INFLUENCE;
+    deeds[f] = []; intel[f] = []; used[f] = []; tasks[f] = []; influence[f] = START_INFLUENCE;
   }
   trustM.concord.archive = 1; trustM.archive.concord = 1;
   trustM.vanta.freehold = -1; trustM.freehold.vanta = -1;
   const full: Seat[] = FACTION_IDS.map((f) => seats.find((x) => x.faction === f) ?? { faction: f, playerId: null, name: FACTIONS[f].short });
   const s: GameState = {
-    v: 6, seed, rng: seed, seats: full, phase: { kind: 'lobby' }, path: {},
+    v: 7, seed, rng: seed, seats: full, phase: { kind: 'lobby' }, path: {}, power: null, tasks,
     trust: trustM, influence, ledger: [], stances: [], feed: [], deeds,
     seated: [], ready: [], voted: [], statements: [], outcomes: [],
     secret: { votes: {}, leans: {}, objectives: {} as Record<FactionId, string>, alliances: [], tamper: {}, tamperLog: [], intel, used, lobby: {}, sway: {}, hidden: [] },
@@ -110,8 +113,13 @@ function enterExplore(s: GameState, step: Step) {
   s.phase = { kind: 'explore', step };
   const d = decisionAt(s, step);
   s.seated = []; s.ready = []; s.voted = [];
-  if (!d) return; // Unwritten branch: walk the ship, then gather for the crisis.
+  // 2550, Outcomes 3 and 4: whoever holds the most influence is the rising power / the empire.
+  const o = outcomeNo(s.path);
+  if (step === 3 && (o === 3 || o === 4)) s.power = [...FACTION_IDS].sort((a, b) => s.influence[b] - s.influence[a])[0];
+  if (!d) return; // Outcome 2: no decision. Walk the ship, then gather for the end.
   newDecision(s, d);
+  // Outcome 3: the AI envoys go after territory too.
+  if (step === 3 && o === 3) for (const f of bots(s)) for (const id of TASK_IDS) if (rand(s) < 0.4) doTask(s, f, id);
   // A couple of AI envoys say aloud, aboard, where they stand.
   const talkers = bots(s).filter(() => rand(s) < 0.6).slice(0, 2);
   for (const f of talkers) { const o = s.secret.leans[f]!; say(s, f, aiStatement(f, o)); s.stances.push({ step, by: f, option: o, via: 'aside' }); }
@@ -134,6 +142,13 @@ function enterCouncil(s: GameState, step: Step) {
     s.statements.push({ step, by: f, kind: 'back', option: lean, text: aiStatement(f, lean) });
     s.stances.push({ step, by: f, option: lean, via: 'council' });
   }
+}
+
+function doTask(s: GameState, f: FactionId, id: string): boolean {
+  if (!TASKS[id] || s.tasks[f].includes(id)) return false;
+  s.tasks[f].push(id);
+  gain(s, f, INF.task, `Earned territory: ${TASKS[id].territory}`);
+  return true;
 }
 
 function enterEnding(s: GameState) {
@@ -237,6 +252,9 @@ export function act(s: GameState, f: FactionId, a: Action, ctx: ActCtx = {}): bo
     }
     case 'chat':
       return chat(s, f, a.text, ctx.name ?? FACTIONS[f].short);
+    case 'task':
+      if (ph.kind !== 'explore' || step !== 3 || outcomeNo(s.path) !== 3 || !doTask(s, f, a.id)) return false;
+      break;
   }
   tick(s);
   return true;
@@ -323,7 +341,14 @@ function resolveCouncil(s: GameState) {
   // The path through the tree.
   if (d === 'contact') s.path.contact = result as 'accept' | 'reject';
   else if (d === 'rights' || d === 'space') s.path.second = result as 'equal' | 'control' | 'cooperate' | 'compete';
-  else s.path.final = result as 'punish' | 'peace';
+  else s.path.final = result as FinalId;
+  // The rising power (Outcome 3) or the empire (Outcome 4) wins or loses by the result.
+  if (s.power && (d === 'final3' || d === 'final4')) {
+    if (result === 'expand') gain(s, s.power, INF.powerWins, 'Its expansion was allowed');
+    if (result === 'unite') gain(s, s.power, INF.powerLoses, 'The other civilizations united against it');
+    if (result === 'destroy') gain(s, s.power, INF.powerWins, 'Its empire crushed the uprising');
+    if (result === 'negotiate') gain(s, s.power, INF.powerLoses, 'Had to share power with the coalition');
+  }
   // Pledges are judged on what each side actually voted.
   const alliances: Alliance[] = [];
   for (const al of s.secret.alliances.filter((x) => x.step === step)) {
@@ -439,11 +464,13 @@ export interface Standing {
   objectiveTitle: string;
   met: boolean;
   votesWon: number;
+  /** Whether this faction's envoy lives through the ending (Outcomes 2 and 4 decide by influence; otherwise everyone does). */
+  survived: boolean;
 }
 
 /** Who holds the most influence in the solar system (call in the ending, when the secrets are public). */
 export function standings(s: GameState): Standing[] {
-  return FACTION_IDS.map((f) => {
+  const rows = FACTION_IDS.map((f) => {
     const hidden = s.secret.hidden.filter((h) => h.f === f).map((h) => ({ d: h.d, why: h.why }));
     const ob = OBJECTIVES[s.secret.objectives[f]];
     const seat = s.seats.find((x) => x.faction === f)!;
@@ -452,9 +479,23 @@ export function standings(s: GameState): Standing[] {
       public: s.influence[f], hidden, total: s.influence[f] + hidden.reduce((a, h) => a + h.d, 0),
       objective: ob?.id ?? '', objectiveTitle: ob?.title ?? '?', met: !!ob && hidden.some((h) => h.why.startsWith('Sealed orders')),
       votesWon: s.outcomes.filter((o) => o.votes[f] === o.result).length,
+      survived: true,
     };
-  }).sort((a, b) => b.total - a.total || b.votesWon - a.votesWon || FACTION_IDS.indexOf(a.faction) - FACTION_IDS.indexOf(b.faction));
+  });
+  const o = outcomeNo(s.path);
+  if (o === 2) for (const r of rows) r.survived = false;
+  if (o === 4) {
+    // Whether you live or die depends on what you hold. Destroying the rebellion spares only
+    // the empire and the strong; a negotiated end spares more.
+    const avg = rows.reduce((n, r) => n + r.total, 0) / rows.length;
+    const line = s.path.final === 'destroy' ? avg : avg - SURVIVAL_MARGIN;
+    for (const r of rows) r.survived = r.faction === s.power || r.total >= line;
+  }
+  return rows.sort((a, b) => Number(b.survived) - Number(a.survived) || b.total - a.total || b.votesWon - a.votesWon || FACTION_IDS.indexOf(a.faction) - FACTION_IDS.indexOf(b.faction));
 }
+
+/** Outcome 4, negotiated: how far below the average influence a faction can be and still survive. */
+export const SURVIVAL_MARGIN = 3;
 
 /** Things nobody knew until now. */
 export function truths(s: GameState): string[] {

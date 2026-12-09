@@ -14,8 +14,8 @@ export interface Objective {
   title: string;
   /** The government's words. */
   brief: string;
-  /** The option this objective wants, where it is about one decision. */
-  wants?: { decisions: DecisionId[]; option: OptionId };
+  /** The option this objective wants, per decision it cares about. */
+  wants?: Partial<Record<DecisionId, OptionId>>;
   met: (s: GameState, f: FactionId) => boolean;
 }
 
@@ -26,18 +26,17 @@ const broke = (s: GameState, f: FactionId) => s.outcomes.some((o) => o.alliances
 /** Last public stance a faction took before a step's vote. */
 export const lastStance = (s: GameState, f: FactionId, step: number) => [...s.stances].reverse().find((x) => x.by === f && x.step === step)?.option ?? null;
 
-const want = (decisions: DecisionId[], option: OptionId) => ({ decisions, option });
-const chose = (s: GameState, o: OptionId) => s.outcomes.some((x) => x.result === o);
+const chose = (s: GameState, ...o: OptionId[]) => s.outcomes.some((x) => o.includes(x.result));
 
 export const OBJECTIVES: Record<string, Objective> = {
-  welcome: { id: 'welcome', title: 'Open the door', brief: 'Humanity must accept the aliens. We will not be remembered as the ones who turned them away.', wants: want(['contact'], 'accept'), met: (s) => chose(s, 'accept') },
-  border: { id: 'border', title: 'Close the door', brief: 'The aliens must be rejected. We do not let what we cannot understand into our home.', wants: want(['contact'], 'reject'), met: (s) => chose(s, 'reject') },
-  equals: { id: 'equals', title: 'Equal under the law', brief: 'If the aliens come in, they must become our equals. Nothing less will hold.', wants: want(['rights'], 'equal'), met: (s) => chose(s, 'equal') },
-  reins: { id: 'reins', title: 'Hold the reins', brief: 'If the aliens come in, humanity must stay in charge of them.', wants: want(['rights'], 'control'), met: (s) => chose(s, 'control') },
-  treaty: { id: 'treaty', title: 'Draw the lines', brief: 'If the factions go out into space, they must go by agreement. We have no use for a war.', wants: want(['space'], 'cooperate'), met: (s) => chose(s, 'cooperate') },
-  crown: { id: 'crown', title: 'Take the crown', brief: 'If the factions go out into space, let them compete. We intend to win.', wants: want(['space'], 'compete'), met: (s) => chose(s, 'compete') },
-  justice: { id: 'justice', title: 'A reckoning', brief: 'If it ever comes to violence, somebody must be made to answer for it.', wants: want(['final1', 'final3'], 'punish'), met: (s) => chose(s, 'punish') },
-  calm: { id: 'calm', title: 'No more blood', brief: 'If it ever comes to violence, keep the peace. Whatever it costs.', wants: want(['final1', 'final3'], 'peace'), met: (s) => chose(s, 'peace') },
+  welcome: { id: 'welcome', title: 'Open the door', brief: 'Humanity must accept the aliens. We will not be remembered as the ones who turned them away.', wants: { contact: 'accept' }, met: (s) => chose(s, 'accept') },
+  border: { id: 'border', title: 'Close the door', brief: 'The aliens must be rejected. We do not let what we cannot understand into our home.', wants: { contact: 'reject' }, met: (s) => chose(s, 'reject') },
+  equals: { id: 'equals', title: 'Equal under the law', brief: 'If the aliens come in, they must become our equals. Nothing less will hold.', wants: { rights: 'equal' }, met: (s) => chose(s, 'equal') },
+  reins: { id: 'reins', title: 'Hold the reins', brief: 'If the aliens come in, humanity must stay in charge of them.', wants: { rights: 'control' }, met: (s) => chose(s, 'control') },
+  treaty: { id: 'treaty', title: 'Draw the lines', brief: 'If the factions go out into space, they must go by agreement. We have no use for a war.', wants: { space: 'cooperate' }, met: (s) => chose(s, 'cooperate') },
+  crown: { id: 'crown', title: 'Take the crown', brief: 'If the factions go out into space, let them compete. We intend to win.', wants: { space: 'compete' }, met: (s) => chose(s, 'compete') },
+  justice: { id: 'justice', title: 'A reckoning', brief: 'If it ever comes to violence, somebody must be made to answer for it, by force if need be.', wants: { final1: 'punish', final4: 'destroy' }, met: (s) => chose(s, 'punish', 'destroy') },
+  calm: { id: 'calm', title: 'No more blood', brief: 'If it ever comes to violence, keep the peace. Whatever it costs.', wants: { final1: 'peace', final4: 'negotiate' }, met: (s) => chose(s, 'peace', 'negotiate') },
   kingmaker: { id: 'kingmaker', title: 'Never lose a vote', brief: 'Be on the winning side of every decision the council makes.', met: (s, f) => s.outcomes.length > 1 && s.outcomes.every((o) => o.votes[f] === o.result) },
   heard: { id: 'heard', title: 'Be heard', brief: 'Say out loud what the council should do, and have it do exactly that, at least twice.', met: (s, f) => s.outcomes.filter((o) => lastStance(s, f, o.step) === o.result).length >= 2 },
   friends: { id: 'friends', title: 'Friends in every port', brief: 'Make promises and keep them: at least two pledges honoured.', met: (s, f) => kept(s, f) >= 2 },

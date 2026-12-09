@@ -14,6 +14,8 @@ import { craft, drawTwinkles, halo, meteors, paintSky, planetSprite, twinkles } 
  *               rebellion | occupied | attack | punish | peace
  *   frontierHD  the worlds humanity raced for, and who holds them.
  *               race | cooperate | compete | divided | fraying
+ *               claims | unite | expand          (Outcome 3; p.power = the rising faction)
+ *               war | uprising | negotiate | destroy   (Outcome 4; p.power = the empire)
  *
  * Each scene exposes `p` (mode, eventAt) the way the other cinematic scenes
  * do: set p.mode and p.eventAt = stage time to play a beat.
@@ -42,7 +44,7 @@ export function coralShip(scale: number, seed: number, war = false): HTMLCanvasE
 
 // ---------------------------------------------------------------------------
 
-/** 2240. Earth, the line of border markers, and thirty-one vessels on the far side of it. */
+/** 2240. Earth, the line of border markers, and the visitors' vessels on the far side of it. */
 export function arrivalHD() {
   let sky: HTMLCanvasElement | null = null, earth: HTMLCanvasElement | null = null, moon: HTMLCanvasElement | null = null;
   let ships: HTMLCanvasElement[] = [], picket: HTMLCanvasElement | null = null;
@@ -252,8 +254,18 @@ export function frontierHD() {
   const ships = new Map<string, HTMLCanvasElement>();
   const ship = (c: string) => { let s = ships.get(c); if (!s) { s = craft(0.8, c); ships.set(c, s); } return s; };
   const tw = twinkles(91, 50);
-  const p = { mode: 'race', eventAt: 0 };
+  const p = { mode: 'race', eventAt: 0, power: 1 };
   const has = (...ms: string[]) => ms.includes(p.mode);
+  /** Who holds world i in the 2550 modes: the power spreads (claims/expand/war/uprising/destroy) or is held back. */
+  const holder = (i: number, age: number) => {
+    const b = bodies[i];
+    if (b.owner === p.power) return p.power;
+    if (has('claims')) return i % 2 === 0 && age > 1 + i * 0.6 ? p.power : b.owner;
+    if (has('expand')) return age > 0.8 + i * 0.7 ? p.power : b.owner;
+    if (has('war', 'uprising', 'negotiate')) return i % 3 === 2 ? b.owner : p.power;
+    if (has('destroy')) return p.power;
+    return b.owner;
+  };
   return {
     hd: true, p, cam: { x: 0, y: 0, z: 1 },
     draw(g: Ctx, t: number) {
@@ -264,7 +276,7 @@ export function frontierHD() {
       const age = t - p.eventAt;
       g.drawImage(sky, 0, 0);
       drawTwinkles(g, tw, t);
-      const ordered = has('cooperate', 'divided', 'fraying');
+      const ordered = has('cooperate', 'divided', 'fraying', 'claims', 'unite', 'negotiate');
       // trade lanes between held worlds
       if (ordered) for (const [i, [a, b]] of lanes.entries()) {
         const A = bodies[a], B = bodies[b];
@@ -277,17 +289,35 @@ export function frontierHD() {
       }
       // worlds and their claims
       for (const [i, b] of bodies.entries()) {
-        let owner = b.owner;
+        let owner = holder(i, age);
         if (has('compete')) owner = (b.owner + Math.floor((t + i * 1.7) / 3)) % 5;
         const col = FACTION_COLS[owner];
         if (has('race')) for (let k = 0; k < 3; k++) { g.strokeStyle = FACTION_COLS[(b.owner + k) % 5]; g.globalAlpha = 0.35 + 0.3 * Math.sin(t * 3 + k * 2 + i); g.lineWidth = 1; g.beginPath(); g.arc(b.x, b.y, b.R + 10 + k * 5, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
         else { halo(g, b.x, b.y, b.R + 26, col, has('fraying') && i % 2 ? 0.05 + 0.04 * Math.sin(t * 5) : 0.06, 3); g.strokeStyle = col; g.globalAlpha = 0.6; g.lineWidth = has('divided', 'fraying') ? 2 : 1; g.beginPath(); g.arc(b.x, b.y, b.R + 12, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1; }
         g.drawImage(b.cv!, Math.round(b.x - b.cv!.width / 2), Math.round(b.y - b.cv!.height / 2));
         // stations, three hundred years on
-        if (has('divided', 'fraying')) { g.fillStyle = K.sl4; g.fillRect(Math.round(b.x + b.R + 18 + Math.cos(t * 0.3 + i) * 6), Math.round(b.y - b.R - 4), 8, 3); g.fillStyle = col; g.fillRect(Math.round(b.x + b.R + 21 + Math.cos(t * 0.3 + i) * 6), Math.round(b.y - b.R - 5), 2, 1); }
+        // military bases on claimed worlds
+        if (has('claims', 'expand', 'war', 'uprising', 'destroy') && owner === p.power && b.owner !== p.power) { g.fillStyle = K.ember; g.fillRect(Math.round(b.x - b.R - 14), Math.round(b.y + b.R * 0.4), 6, 5); g.fillStyle = FACTION_COLS[p.power]; g.fillRect(Math.round(b.x - b.R - 12), Math.round(b.y + b.R * 0.4 - 3), 2, 3); }
+        if (has('divided', 'fraying', 'claims', 'unite')) { g.fillStyle = K.sl4; g.fillRect(Math.round(b.x + b.R + 18 + Math.cos(t * 0.3 + i) * 6), Math.round(b.y - b.R - 4), 8, 3); g.fillStyle = col; g.fillRect(Math.round(b.x + b.R + 21 + Math.cos(t * 0.3 + i) * 6), Math.round(b.y - b.R - 5), 2, 1); }
       }
       // ships: racing for the worlds, or shadowing each other
-      if (has('race', 'compete')) for (let k = 0; k < 10; k++) {
+      // the others close ranks around the claimed worlds
+      if (has('unite')) for (let k = 0; k < 8; k++) {
+        const b = bodies[(k * 2) % bodies.length], a = k * 0.8 + t * 0.4, rr = b.R + 30 + ease(age / 3) * 6;
+        g.drawImage(ship(FACTION_COLS[(p.power + 1 + (k % 4)) % 5]), Math.round(b.x + Math.cos(a) * rr - 8), Math.round(b.y + Math.sin(a) * rr - 4));
+      }
+      // the coalition gathers on one side, the empire on the other
+      if (has('uprising', 'destroy', 'negotiate')) for (let k = 0; k < 12; k++) {
+        const rebel = k % 2 === 0;
+        if (has('destroy') && rebel && age > 1.5 + k * 0.15) continue;
+        const x = rebel ? 80 + (k % 4) * 26 : 900 - (k % 4) * 26, y = 120 + Math.floor(k / 4) * 110 + Math.sin(t + k) * 6;
+        const k2 = has('uprising') ? ease(age / 4) : 1;
+        g.drawImage(ship(rebel ? FACTION_COLS[(p.power + 1 + (k % 4)) % 5] : FACTION_COLS[p.power]), Math.round(rebel ? x + k2 * 60 : x - k2 * 60), Math.round(y));
+        if (has('destroy') && rebel && age > 1 + k * 0.15 && age < 1.6 + k * 0.15) halo(g, x + 60, y + 4, 16, K.ember, 0.5, 2);
+      }
+      if (has('negotiate')) { const a = ease((age - 1) / 3); g.strokeStyle = K.cream; g.globalAlpha = 0.5 * a; g.setLineDash([3, 6]); g.lineDashOffset = -t * 12; g.beginPath(); g.moveTo(220, 270); g.lineTo(780, 270); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; halo(g, 500, 270, 20, K.cream, 0.12 * a, 3); }
+      if (has('war')) for (let k = 0; k < 4; k++) { if (Math.sin(t * 1.9 + k * 1.7) < 0.75) continue; const b = bodies[(k * 2 + 1) % bodies.length]; halo(g, b.x - 10, b.y + 12, 12, K.ember, 0.35, 2); }
+      if (has('race', 'compete', 'war')) for (let k = 0; k < 10; k++) {
         const target = bodies[k % bodies.length], from = bodies[(k * 3 + 1) % bodies.length];
         const u = ((t * (0.05 + (k % 4) * 0.012)) + k * 0.13) % 1;
         const x = from.x + (target.x - from.x) * u, y = from.y + (target.y - from.y) * u + Math.sin(u * 6 + k) * 20;

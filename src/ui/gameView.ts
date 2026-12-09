@@ -8,7 +8,7 @@ import { ease, tween } from '../engine/tween';
 import { ENVOY_OF, FACTIONS, FACTION_OF } from '../game/factions';
 import { currentDecision, standings, stepOf, truths } from '../game/game';
 import { OBJECTIVES } from '../game/objectives';
-import { DECISIONS, ENDING_IDS, UNRESOLVED, consequenceBeats, councilOpening, decisionAt, endingOf, introBeats, jumpBeats, optionOf, outcomeNo, reaction, type Beat, type SceneId } from '../game/story';
+import { DECISIONS, ENDING_IDS, NO_OPTION, consequenceBeats, councilOpening, decisionAt, endingOf, introBeats, jumpBeats, matchOption, optionOf, outcomeNo, reaction, type Beat, type SceneId } from '../game/story';
 import type { Alliance, DecisionId, FactionId, GameState, Line, OptionId, Speaker, Statement, Step } from '../game/types';
 import { FACTION_IDS, MAX_STATEMENTS } from '../game/types';
 import type { ChatMsg, Room } from '../net/room';
@@ -160,6 +160,7 @@ export class GameView {
     if (!mode || !sc.p || sc.p.mode === mode) return;
     sc.p.mode = mode;
     sc.p.eventAt = this.stage.time;
+    if (id === 'frontier' && this.s?.power) (sc.p as { power?: number }).power = FACTION_IDS.indexOf(this.s.power);
     const fx: Record<string, () => void> = {
       accept: () => audio.sfx('dock'),
       reject: () => { audio.sfx('alarm'); this.stage.glitch = 0.4; },
@@ -175,6 +176,13 @@ export class GameView {
       cooperate: () => audio.sfx('dock'),
       compete: () => audio.sfx('laser'),
       fraying: () => audio.sfx('glitch'),
+      war: () => audio.sfx('laser'),
+      claims: () => audio.sfx('radio'),
+      uprising: () => { audio.sfx('alarm'); this.stage.glitch = 0.3; },
+      unite: () => audio.sfx('chord'),
+      expand: () => audio.sfx('powerdown'),
+      negotiate: () => audio.sfx('dock'),
+      destroy: () => setTimeout(() => { audio.sfx('boom'); this.stage.flash = 0.8; this.stage.shake = 1.4; }, 900),
     };
     fx[mode]?.();
   }
@@ -270,6 +278,8 @@ export class GameView {
       this.tok.kill();
       this.tok = new Token();
       this.layer.replaceChildren();
+      this.hud.clearConsole();
+      this.closeChat();
       this.seatedLocal = false;
       this.hud.setKnob(null);
       this.closeJournal();
@@ -450,6 +460,8 @@ export class GameView {
   private canChat() {
     const k = this.s?.phase.kind;
     if (k !== 'explore' && k !== 'council') return false;
+    // While a choice is on screen (the vote has its own answer box), T doesn't open the chat.
+    if (this.hud.console.querySelector('.choices')) return false;
     return (this.current === 'ship' && !this.busy) || this.current === 'closeup' || this.current === 'shot';
   }
 
@@ -587,6 +599,14 @@ export class GameView {
     if (u.kind === 'text') return this.modal(async (tok) => { for (const l of u.lines) await this.hud.talk(sign(u.title), l, tok); });
     if (u.kind === 'seat') return this.takeSeat();
     if (u.kind === 'telescope') return this.telescope();
+    if (u.kind === 'task') return this.modal(async (tok) => {
+      await this.hud.talk(sign(u.title), u.ask, tok);
+      const pick = await this.hud.choose(u.title, [{ id: 'y', label: 'Do the work. (Earn the territory.)' }, { id: 'n', label: 'Not now.' }], tok);
+      if (pick !== 'y' || tok.dead) return;
+      this.room.send({ type: 'task', id: u.id });
+      audio.sfx('confirm');
+      await this.hud.talk(sign(u.title), u.done, tok);
+    });
     if (u.kind === 'intercept') return this.modal(async (tok) => {
       await this.hud.talk(sign('COMMS ARRAY'), 'Every faction\'s traffic home passes through here. With the right codes you could read one envoy\'s sealed orders. You\'ll only get one chance, because they\'ll change the codes afterwards.', tok);
       const pick = await this.hud.choose('Whose orders do you read?', [...FACTION_IDS.filter((f) => f !== this.me).map((f) => ({ id: f, label: `${FACTIONS[f].envoyName}'s` })), { id: 'no', label: 'Leave it.' }], tok);
@@ -798,7 +818,7 @@ export class GameView {
     if (tok.dead) return;
     this.setGoal(d
       ? `<b>${DECISIONS[d].year} · ${DECISIONS[d].title}.</b> ${DECISIONS[d].question} Talk to the crew and the envoys, say where you stand (T), make pledges. When you're ready, take your seat in the council.`
-      : '<b>2550.</b> Humanity has lost control. The council is gathering in the chamber.');
+      : '<b>2550.</b> Humanity has lost control. Take your seat in the council chamber when you\'re ready.');
     await this.toShip('dissolve');
     const kite = this.ship.actors.find((a) => a.key === 'kite');
     if (kite) kite.bubble = { text: 'The council sits when everyone has taken their seat.', until: performance.now() + 5000 };
@@ -843,42 +863,31 @@ export class GameView {
     await sleep(1600);
     if (tok.dead) return;
     for (const l of opening.lines) { await this.line(l, tok, opening.view, opening.mode); if (tok.dead) return; }
-    if (!d) return this.unresolved(tok);
+    if (!d) return this.noOption(tok);
     const dd = DECISIONS[d];
     await this.playStatements(step, tok, opening.view);
     if (tok.dead) return;
-    // Your turn to speak (or not). Typed words count too.
+    // Before the vote: a word about the other envoys, if you have one. The decision
+    // itself is only ever asked once, in the voting box below.
     for (let i = 0; i < MAX_STATEMENTS; i++) {
+      const mine = this.s!.statements.filter((x) => x.step === step && x.by === this.me);
+      const left = (['vouch', 'distrust'] as const).filter((k) => !mine.some((x) => x.kind === k));
+      if (!left.length) break;
       this.shot.shot = 'shoulder';
       this.shot.speaker = this.me;
       await this.show('shot', 'cut');
-      const mine = this.s!.statements.filter((x) => x.step === step && x.by === this.me);
-      const k = await this.hud.choose(i === 0 ? 'The floor is yours.' : 'Anything else?', [
-        ...dd.options.map((o) => ({ id: `back:${o.id}`, label: `Argue to ${o.label.toLowerCase()}.` })),
-        ...(mine.some((x) => x.kind === 'vouch') ? [] : [{ id: 'vouch', label: 'Vouch for another envoy…' }]),
-        ...(mine.some((x) => x.kind === 'distrust') ? [] : [{ id: 'distrust', label: 'Cast doubt on another envoy…' }]),
-        { id: 'words', label: 'Say it in your own words (chat)…' },
-        { id: 'done', label: i === 0 ? 'Say nothing. Listen.' : 'That\'s all. Call the vote.' },
+      const k = await this.hud.choose(i === 0 ? 'Before the vote: anything to say about the other envoys?' : 'Anything else before the vote?', [
+        ...(left.includes('vouch') ? [{ id: 'vouch', label: 'Vouch for another envoy…' }] : []),
+        ...(left.includes('distrust') ? [{ id: 'distrust', label: 'Cast doubt on another envoy…' }] : []),
+        { id: 'done', label: 'Nothing. Go to the vote.' },
       ], tok);
       this.shot.speaker = null;
       if (!k || k === 'done' || tok.dead) break;
-      if (k === 'words') {
-        this.hud.note('<span class="dim">Type, then Enter. Everyone hears it. If you argue for one side, you\'ll be held to it at the vote.</span>');
-        await new Promise<void>((r) => this.openChat(null, r));
-        await sleep(400);
-        i--; continue;
-      }
-      let option: OptionId | undefined, target: FactionId | undefined;
-      let kind: Statement['kind'] = 'back';
-      if (k.startsWith('back:')) option = k.slice(5) as OptionId;
-      else {
-        kind = k as Statement['kind'];
-        const o = await this.hud.choose(k === 'vouch' ? 'Vouch for…' : 'Cast doubt on…', [...FACTION_IDS.filter((f) => f !== this.me).map((f) => ({ id: f, label: FACTIONS[f].envoyName })), { id: 'x', label: 'Never mind.' }], tok);
-        if (!o || o === 'x') { i--; continue; }
-        target = o as FactionId;
-      }
+      const o = await this.hud.choose(k === 'vouch' ? 'Vouch for…' : 'Cast doubt on…', [...FACTION_IDS.filter((f) => f !== this.me).map((f) => ({ id: f, label: FACTIONS[f].envoyName })), { id: 'x', label: 'Never mind.' }], tok);
+      if (tok.dead) return;
+      if (!o || o === 'x') { i--; continue; }
       const before = this.s!.statements.length;
-      this.room.send({ type: 'state', kind, option, target });
+      this.room.send({ type: 'state', kind: k as Statement['kind'], target: o as FactionId });
       await this.until(() => this.s!.statements.length > before, 3000);
       await this.playStatements(step, tok, opening.view);
       if (tok.dead) return;
@@ -899,27 +908,36 @@ export class GameView {
     await this.show('closeup', 'dissolve');
     await this.playStatements(step, tok, opening.view);
     if (tok.dead) return;
-    const pick = await this.hud.choose(dd.question, dd.options.map((o) => ({ id: o.id, label: o.label, desc: o.desc })), tok);
+    if (this.s!.voted.includes(this.me)) return this.afterVote(step, d, this.room.priv?.myVote ?? null, tok, opening.view, c);
+    const pick = await this.hud.choose(dd.question, dd.options.map((o) => ({ id: o.id, label: o.label, desc: o.desc })), tok, {
+      placeholder: 'Or type your answer, then press Enter…',
+      match: (text) => matchOption(text, d),
+      miss: `That doesn't clearly mean either option. Try "${dd.options[0].label.toLowerCase()}" or "${dd.options[1].label.toLowerCase()}".`,
+    });
     if (!pick || tok.dead) return;
     this.room.send({ type: 'vote', choice: pick as OptionId });
+    return this.afterVote(step, d, pick as OptionId, tok, opening.view, c);
+  }
+
+  /** Your vote is in: wait (one note, updated in place) for everyone else's. */
+  private async afterVote(step: Step, d: DecisionId, pick: OptionId | null, tok: Token, view: SceneId, c: AnyScene) {
     c.p.lit[this.me] = this.stage.time;
     while (!tok.dead) {
       const s = this.s!;
       const waiting = FACTION_IDS.filter((f) => s.seats.find((x) => x.faction === f)?.playerId && !s.voted.includes(f) && f !== this.me);
-      this.hud.note(`You voted: <b>${optionOf(d, pick as OptionId).label}</b><br><span class="dim">${waiting.length ? `Waiting for ${waiting.map((f) => FACTIONS[f].short).join(', ')}. Nobody sees any vote until every vote is in. You can still talk (T).` : 'Counting…'}</span>`);
+      this.hud.note(`${pick ? `You voted: <b>${optionOf(d, pick).label}</b>` : 'Your vote is in.'}<br><span class="dim">${waiting.length ? `Waiting for ${waiting.map((f) => FACTIONS[f].short).join(', ')}. Nobody sees any vote until every vote is in. You can still talk (T).` : 'Counting…'}</span>`);
       await sleep(600);
-      if (this.unplayed(step).length) await this.playStatements(step, tok, opening.view);
+      if (this.unplayed(step).length) await this.playStatements(step, tok, view);
     }
   }
 
-  /** Outcomes 2 and 4: the tree has no final decision here yet. */
-  private async unresolved(tok: Token) {
-    const s = this.s!;
+  /** Outcome 2: there is no final decision. The story ends here, bleakly. */
+  private async noOption(tok: Token) {
     const card = el('div', 'panel end-card unresolved');
-    card.append(el('div', 'end-kicker', `${UNRESOLVED.kicker} · OUTCOME ${outcomeNo(s.path)}`), el('div', 'end-title', 'FINAL DECISION'), el('div', 'end-epigraph', UNRESOLVED.body));
+    card.append(el('div', 'end-kicker', `2550 · ${NO_OPTION.kicker}`), el('div', 'end-title', NO_OPTION.title), el('div', 'end-epigraph', NO_OPTION.body));
     this.layer.replaceChildren(card);
     audio.sfx('chord');
-    this.hud.note('<span class="dim">There is no vote to take here yet.</span>');
+    this.hud.note('<span class="dim">There is no vote to take.</span>');
     this.hud.setKnob('CONTINUE', true);
     this.hud.onKnob = () => {
       if (tok.dead) return;
@@ -1013,7 +1031,7 @@ export class GameView {
     await waitInput(this.stage.root, undefined, tok);
     if (tok.dead) return;
     this.layer.replaceChildren();
-    this.music(o.result === 'compete' || o.result === 'reject' || o.result === 'control' || o.result === 'punish' ? 'tension' : 'future');
+    this.music(['compete', 'reject', 'control', 'punish', 'expand', 'destroy'].includes(o.result) ? 'tension' : 'future');
     await this.beats(consequenceBeats(d, o.result), tok, 'dissolve');
     if (tok.dead) return;
     const last = step >= 3;
@@ -1068,40 +1086,48 @@ export class GameView {
     this.toasts.replaceChildren();
     const end = endingOf(s.path);
     const o = outcomeNo(s.path);
-    const unresolved = o === 2 || o === 4;
-    this.mode('city', unresolved ? 'occupied' : s.path.final);
-    await this.show('city', 'black');
-    audio.setMood(unresolved ? 'dark' : 'future');
+    const bleak = o === 2;
+    const where: SceneId = o === 3 || o === 4 ? 'frontier' : 'city';
+    this.mode(where, bleak ? 'occupied' : s.path.final);
+    await this.show(where, 'black');
+    audio.setMood(bleak || s.path.final === 'destroy' ? 'dark' : 'future');
     // The path through the tree.
     const steps = s.outcomes.map((x) => `<span class="path-step"><b>${DECISIONS[x.decision].year}</b> ${optionOf(x.decision, x.result).label}</span>`);
-    if (unresolved) steps.push(`<span class="path-step"><b>2550</b> ${UNRESOLVED.kicker}</span>`);
+    if (bleak) steps.push(`<span class="path-step"><b>2550</b> ${NO_OPTION.kicker}</span>`);
     const card = el('div', 'panel end-card');
-    card.append(el('div', 'end-kicker', unresolved ? `${UNRESOLVED.kicker} · OUTCOME ${o}` : `2550 · OUTCOME ${o}`), el('div', 'end-title', end.title), el('div', 'end-epigraph', end.line), el('div', 'path', steps.join('<span class="arrow">→</span>')));
+    card.append(el('div', 'end-kicker', `2550 · OUTCOME ${o}`), el('div', 'end-title', end.title), el('div', 'end-epigraph', end.line), el('div', 'path', steps.join('<span class="arrow">→</span>')));
     this.layer.replaceChildren(card);
-    audio.sfx('reveal');
-    this.hud.note('<span class="dim">Click to see who holds the most influence in the solar system.</span>');
+    audio.sfx(bleak ? 'powerdown' : 'reveal');
+    this.hud.note(`<span class="dim">${o === 4 ? 'Click to see who survived, and who holds the most influence.' : bleak ? 'Click to see where everyone stood at the end.' : 'Click to see who holds the most influence in the solar system.'}</span>`);
     await waitInput(this.stage.root, undefined, tok);
     if (tok.dead) return;
     // The winner.
     const st = standings(s);
     const win = st[0];
     const board = el('div', 'panel board winner');
-    board.style.setProperty('--fc', FACTIONS[win.faction].color);
-    board.append(el('div', 'end-kicker', 'MOST INFLUENCE IN THE SOLAR SYSTEM'));
+    board.style.setProperty('--fc', bleak ? '#8a8fb0' : FACTIONS[win.faction].color);
+    board.append(el('div', 'end-kicker', bleak ? 'NOBODY SURVIVED · WHERE EVERYONE STOOD' : o === 4 ? 'SURVIVED, WITH THE MOST INFLUENCE' : 'MOST INFLUENCE IN THE SOLAR SYSTEM'));
     const head = el('div', 'win-head');
-    head.append(canvasCopy(EMBLEMS[win.faction], 'emb-md'), el('div', 'win-name', `${FACTIONS[win.faction].name.toUpperCase()}<div class="win-who">${escapeHtml(win.name)}${win.faction === this.me ? ' · YOU' : ''} · ${win.total} influence</div>`));
+    if (bleak) head.append(el('div', 'win-name', 'NO WINNER<div class="win-who">Influence could not save anyone aboard the Elysium.</div>'));
+    else head.append(canvasCopy(EMBLEMS[win.faction], 'emb-md'), el('div', 'win-name', `${FACTIONS[win.faction].name.toUpperCase()}<div class="win-who">${escapeHtml(win.name)}${win.faction === this.me ? ' · YOU' : ''} · ${win.total} influence</div>`));
     board.appendChild(head);
     for (const [i, r] of st.entries()) {
       const row = el('div', `bd-row${r.faction === this.me ? ' me' : ''}`);
       row.style.setProperty('--fc', FACTIONS[r.faction].color);
       const hidden = r.hidden.filter((h) => !h.why.startsWith('Sealed orders')).map((h) => `<span class="${h.d > 0 ? 'hl' : 'red'}">${h.d > 0 ? '+' : ''}${h.d}</span> ${escapeHtml(h.why)}`).join(' · ');
-      row.append(el('span', 'bd-rank', String(i + 1)), canvasCopy(EMBLEMS[r.faction], 'emb-sm'), el('span', 'bd-name', `${FACTIONS[r.faction].short}<span class="dim small"> ${escapeHtml(r.human ? r.name : 'AI')}</span>`), el('span', 'bd-total', String(r.total)), el('span', 'bd-legacy', `<b>Sealed orders: ${r.objectiveTitle}.</b> ${r.met ? '<span class="hl">Carried out.</span>' : 'Not carried out.'} <span class="dim small">${r.public} in public${hidden ? ` · ${hidden}` : ''}</span>`));
+      const fate = o === 2 || o === 4 ? ` <span class="${r.survived ? 'hl' : 'red'}">${r.survived ? 'SURVIVED' : 'DID NOT SURVIVE'}</span>` : '';
+      row.classList.toggle('fallen', !r.survived);
+      row.append(el('span', 'bd-rank', String(i + 1)), canvasCopy(EMBLEMS[r.faction], 'emb-sm'), el('span', 'bd-name', `${FACTIONS[r.faction].short}<span class="dim small"> ${escapeHtml(r.human ? r.name : 'AI')}</span>`), el('span', 'bd-total', String(r.total)), el('span', 'bd-legacy', `${fate ? `${fate} · ` : ''}<b>Sealed orders: ${r.objectiveTitle}.</b> ${r.met ? '<span class="hl">Carried out.</span>' : 'Not carried out.'} <span class="dim small">${r.public} in public${hidden ? ` · ${hidden}` : ''}</span>`));
       board.appendChild(row);
     }
     this.layer.replaceChildren(board);
-    audio.sfx(win.faction === this.me ? 'reveal' : 'chord');
-    this.stage.flash = 0.5;
-    this.hud.note(`<span class="dim">${win.faction === this.me ? 'You hold the most influence in the solar system.' : `${escapeHtml(win.name)} holds the most influence in the solar system.`} Click to continue.</span>`);
+    const mine = st.find((r) => r.faction === this.me)!;
+    audio.sfx(!bleak && win.faction === this.me ? 'reveal' : 'chord');
+    if (!bleak) this.stage.flash = 0.5;
+    const verdict = bleak ? 'Nobody survived.'
+      : o === 4 ? `${mine.survived ? 'You survived.' : 'You did not survive.'} ${win.faction === this.me ? 'You hold the most influence of anyone left.' : `${escapeHtml(win.name)} holds the most influence of anyone left.`}`
+      : win.faction === this.me ? 'You hold the most influence in the solar system.' : `${escapeHtml(win.name)} holds the most influence in the solar system.`;
+    this.hud.note(`<span class="dim">${verdict} Click to continue.</span>`);
     await waitInput(this.stage.root, undefined, tok);
     if (tok.dead) return;
     const tr = el('div', 'panel truths no-advance');
