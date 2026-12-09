@@ -1,6 +1,8 @@
-import { bayer, canvas, ctx2d, ellipse, line, mix, outline, poly, px, ramp, rect, sprite, type Ctx } from '../engine/paint';
-import type { FactionId, Speaker } from '../game/types';
-import { C, R, type Ramp } from './palette';
+import { bayer, canvas, ctx2d, ellipse, line, mix, outline, px, ramp, rect, type Ctx } from '../engine/paint';
+import type { Speaker } from '../game/types';
+import { CAST, CAST_ACCENT } from './cast';
+import { S, SILVER, SKIN_BROWN, ball, rim, shadedPoly } from './portraitKit';
+import { C, R } from './palette';
 
 /**
  * Character portraits (64x64). One key light from the upper left, a rim light
@@ -9,42 +11,10 @@ import { C, R, type Ramp } from './palette';
  */
 export interface Face { blink?: boolean; talk?: boolean }
 
-const S = 64;
 const cache = new Map<string, HTMLCanvasElement>();
 
-/** Shaded ellipse, lit from the top-left, dithered between tones. */
-function ball(g: Ctx, cx: number, cy: number, rx: number, ry: number, pal: Ramp, bias = 0, d = 0.8) {
-  ellipse(g, cx, cy, rx, ry, (nx, ny, x, y) => ramp(pal, 0.6 - nx * 0.3 - ny * 0.32 + bias, x, y, d));
-}
-
-function shadedPoly(g: Ctx, pts: [number, number][], pal: Ramp, bias = 0) {
-  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const tmp = canvas(S, S);
-  const tg = ctx2d(tmp);
-  poly(tg, pts, '#ffffff');
-  const d = tg.getImageData(0, 0, S, S).data;
-  for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) {
-    if (x < 0 || y < 0 || x >= S || y >= S || !d[(y * S + x) * 4 + 3]) continue;
-    const nx = (x - (x0 + x1) / 2) / Math.max(1, (x1 - x0) / 2), ny = (y - (y0 + y1) / 2) / Math.max(1, (y1 - y0) / 2);
-    px(g, x, y, ramp(pal, 0.55 - nx * 0.3 - ny * 0.2 + bias, x, y, 0.8));
-  }
-}
-
-/** Rim light: paint the right-hand silhouette edge in an accent colour. */
-function rim(cv: HTMLCanvasElement, color: string, width = 1) {
-  const g = ctx2d(cv);
-  const img = g.getImageData(0, 0, cv.width, cv.height);
-  const a = (x: number, y: number) => x >= 0 && y >= 0 && x < cv.width && y < cv.height && img.data[(y * cv.width + x) * 4 + 3] > 0;
-  const hits: [number, number][] = [];
-  for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
-    if (!a(x, y)) continue;
-    for (let k = 1; k <= width; k++) if (!a(x + k, y)) { hits.push([x, y]); break; }
-  }
-  for (const [x, y] of hits) px(g, x, y, (x + y) % 3 === 0 ? mix(color, '#ffffff', 0.3) : color);
-}
-
-const ACCENT: Record<Speaker, string> = { kite: C.cyan, oru: '#a8f0a0', halloran: C.pink, quill: C.amber, lumen: '#c8a8ff', varga: C.cyan, sela: '#b896d8' };
+type Legacy = 'kite' | 'oru' | 'halloran' | 'quill' | 'lumen' | 'varga' | 'sela';
+const ACCENT: Record<Speaker, string> = { ...CAST_ACCENT, kite: C.cyan, oru: '#a8f0a0', halloran: C.pink, quill: C.amber, lumen: '#c8a8ff', varga: C.cyan, sela: '#b896d8' };
 
 export function portrait(who: Speaker, face: Face = {}): HTMLCanvasElement {
   const key = `${who}|${face.blink ? 1 : 0}|${face.talk ? 1 : 0}`;
@@ -67,10 +37,8 @@ export function portrait(who: Speaker, face: Face = {}): HTMLCanvasElement {
   return out;
 }
 
-const SKIN_BROWN = ['#3a1e14', '#6a3a26', '#94573a', '#b8784e', '#d89a6c', '#f0c09a'];
-const SILVER = ['#2a2a3a', '#4a4a60', '#7a7a94', '#a8a8c0', '#d4d4e6', '#f4f4ff'];
 
-const PAINT: Record<Speaker, (g: Ctx, f: Face) => void> = {
+const LEGACY: Record<Legacy, (g: Ctx, f: Face) => void> = {
   // ------------------------------------------------------------------------
   varga(g, f) {
     // Coat with a high collar
@@ -286,14 +254,4 @@ const PAINT: Record<Speaker, (g: Ctx, f: Face) => void> = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Faction emblems (10x8)
-// ---------------------------------------------------------------------------
-
-export const EMBLEMS: Record<FactionId, HTMLCanvasElement> = {
-  concord: sprite(['...cccc...', '..c....c..', '.c..ww..c.', 'c..wCCw..c', 'c..wCCw..c', '.c..ww..c.', '..c....c..', '...cccc...'], { c: C.cyan, w: C.white, C: '#36a8c8' }),
-  mirrow: sprite(['....gg....', '...gGGg...', '.g.gGGg.g.', 'gGg.gg.gGg', '.gGGggGGg.', '..gGGGGg..', '...gggg...', '....ll....'], { g: '#2f8a5e', G: '#a8f0a0', l: '#5ec87a' }),
-  vanta: sprite(['....pp....', '...pPPp...', '..pP..Pp..', '.pP.cc.Pp.', 'pP..cc..Pp', 'pPPPPPPPPp', '..........', '..pppppp..'], { p: '#a8326e', P: C.pink, c: C.cyanHi }),
-  halcyon: sprite(['...aaaa...', '..aAAAAa..', '.aAa..aAa.', '.aA.yy.Aa.', '.aA.yy.Aa.', '.aAa..aAa.', '..aAAAAa..', '...aaaa...'], { a: '#b0502a', A: C.amber, y: '#fff0c0' }),
-  drift: sprite(['...pppp...', '..pPPPPp..', '.pPPWWPPp.', '.pPPPPPPp.', '..p.p.p.p.', '..p..p..p.', '.p..p..p..', '..........'], { p: '#6a3fa0', P: '#b48ae6', W: '#f4eeff' }),
-};
+const PAINT: Record<Speaker, (g: Ctx, f: Face) => void> = { ...LEGACY, ...CAST, ely: LEGACY.kite, vess: (g, f) => { LEGACY.sela(g, f); CAST.vessCrown(g, f); } } as Record<Speaker, (g: Ctx, f: Face) => void>;

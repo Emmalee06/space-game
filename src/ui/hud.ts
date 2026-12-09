@@ -1,14 +1,14 @@
-import { EMBLEMS, portrait } from '../art/characters';
+import { SIGILS } from '../art/cast';
+import { portrait } from '../art/characters';
 import { LAYOUT, paintFrame, type Box } from '../art/frame';
 import { audio } from '../engine/audio';
 import type { Stage } from '../engine/stage';
-import { FACTIONS, SPEAKER_NAMES } from '../game/factions';
-import { controller } from '../game/map';
-import { ORDER_DEFS, ORDER_KINDS } from '../game/orders';
-import type { FactionId, GameState, Line, OrderKind } from '../game/types';
-import { FACTION_IDS } from '../game/types';
+import { CHARACTERS, SPEAKER_NAMES } from '../game/characters';
+import { era, statusOf } from '../game/game';
+import type { CharId, GameState, Speaker } from '../game/types';
+import { DISCOVERY_POOL, variantOf } from '../game/world';
 import type { Room } from '../net/room';
-import { Token, canvasCopy, el, sleep, typewrite, waitInput } from './dom';
+import { Token, canvasCopy, el, typewrite, waitInput } from './dom';
 
 const place = (e: HTMLElement, b: Box) => {
   e.style.left = `calc(var(--u) * ${b.x})`; e.style.top = `calc(var(--u) * ${b.y})`;
@@ -16,15 +16,22 @@ const place = (e: HTMLElement, b: Box) => {
   return e;
 };
 
-const VOICE: Record<string, { pitch: number; speed: number }> = {
-  kite: { pitch: 1.6, speed: 24 }, oru: { pitch: 0.55, speed: 36 }, halloran: { pitch: 0.8, speed: 26 },
-  quill: { pitch: 1.15, speed: 22 }, lumen: { pitch: 0.4, speed: 40 }, varga: { pitch: 1, speed: 24 }, sela: { pitch: 2, speed: 40 },
+const VOICE: Partial<Record<Speaker, { pitch: number; speed: number }>> = {
+  ely: { pitch: 1.6, speed: 24 }, kettle: { pitch: 1.5, speed: 20 }, zib: { pitch: 2.1, speed: 16 }, fluffy: { pitch: 1.2, speed: 26 },
+  motherboard: { pitch: 0.7, speed: 18 }, librarian: { pitch: 0.4, speed: 44 }, planet: { pitch: 1.8, speed: 34 }, planetglad: { pitch: 2, speed: 20 },
+  barber: { pitch: 1.3, speed: 18 }, goose: { pitch: 0.9, speed: 20 }, pip: { pitch: 2.3, speed: 36 }, vess: { pitch: 1.7, speed: 34 }, sela: { pitch: 2, speed: 40 },
+  juno: { pitch: 1.1, speed: 22 }, mimi: { pitch: 1.25, speed: 18 }, nix: { pitch: 0.95, speed: 22 }, vera: { pitch: 0.85, speed: 32 }, luna: { pitch: 1.15, speed: 22 },
 };
 
+export interface ButtonDef { label: string; sub?: string; enabled?: boolean; active?: boolean; badge?: boolean; onClick?: () => void }
+
+/** Status words, shortened for the side panel. */
+const SHORT: Record<string, string> = { 'READY FOR COUNCIL': 'READY', 'VOTING COMPLETED': 'VOTED', 'DECISION MADE': 'DECIDED' };
+
 /**
- * The console: everything around the viewport. Left = your power and the
- * other powers; right = order buttons + the transmit knob; bottom = the
- * console screen where all text lives (dark, opaque, readable).
+ * The console: everything around the viewport. Left = you and the other
+ * delegates (with their status); right = tool buttons + the big knob;
+ * bottom = the console screen where dialogue and narration live.
  */
 export class Hud {
   readonly root: HTMLElement;
@@ -34,26 +41,26 @@ export class Hud {
   private powers = el('div', 'scr scr-powers');
   private roomBox = el('div', 'scr scr-room');
   private btns: HTMLButtonElement[] = [];
+  private btnDefs: (ButtonDef | null)[] = [];
   private knob = el('button', 'knob no-advance');
   private knobLabel = el('div', 'knob-label');
   private sys = el('div', 'scr scr-sys');
   private muteBtn = el('button', 'sys-btn no-advance');
   menuBtn = el('button', 'sys-btn no-advance', 'MENU');
   helpBtn = el('button', 'sys-btn no-advance', 'HOW TO PLAY');
-  onOrder: ((k: OrderKind) => void) | null = null;
   onKnob: (() => void) | null = null;
-  onPower: ((f: FactionId) => void) | null = null;
+  onPlayer: ((id: string) => void) | null = null;
+  private lastPP: number | null = null;
 
   constructor(private stage: Stage) {
     paintFrame(stage.frame);
     this.root = stage.hud;
     this.console = place(el('div', 'scr console'), LAYOUT.console);
     place(this.emblem, LAYOUT.emblem); place(this.stats, LAYOUT.stats); place(this.powers, LAYOUT.powers); place(this.roomBox, LAYOUT.room); place(this.sys, LAYOUT.sys);
-    ORDER_KINDS.forEach((k, i) => {
-      const b = place(el('button', 'order-btn no-advance', `<span>${ORDER_DEFS[k].name}</span><small>${ORDER_DEFS[k].cost ? ORDER_DEFS[k].cost + '₵' : 'FREE'}</small>`), LAYOUT.buttons[i]) as HTMLButtonElement;
-      b.title = ORDER_DEFS[k].hint;
-      b.addEventListener('click', () => { if (!b.disabled) { audio.sfx('select'); this.onOrder?.(k); } });
-      this.btns.push(b);
+    LAYOUT.buttons.forEach((b, i) => {
+      const btn = place(el('button', 'order-btn no-advance'), b) as HTMLButtonElement;
+      btn.addEventListener('click', () => { const d = this.btnDefs[i]; if (d && d.enabled !== false && d.onClick) { audio.sfx('select'); d.onClick(); } });
+      this.btns.push(btn);
     });
     place(this.knob, { ...LAYOUT.knob, y: LAYOUT.knob.y - 2 });
     this.knob.appendChild(this.knobLabel);
@@ -63,7 +70,7 @@ export class Hud {
     this.root.append(this.emblem, this.stats, this.powers, this.roomBox, this.sys, this.knob, this.console, ...this.btns);
     this.syncMute();
     this.setKnob(null);
-    this.setOrders(false);
+    this.setButtons([]);
   }
 
   syncMute() { this.muteBtn.textContent = audio.muted ? '♪ SOUND OFF' : '♪ SOUND ON'; }
@@ -74,87 +81,91 @@ export class Hud {
     this.knob.classList.toggle('glow', glow && !!label);
   }
 
-  setOrders(enabled: boolean, active: OrderKind | null = null, affordable: (k: OrderKind) => boolean = () => true) {
-    ORDER_KINDS.forEach((k, i) => {
-      const b = this.btns[i];
-      b.disabled = !enabled || !affordable(k);
-      b.classList.toggle('active', active === k);
+  /** The six buttons on the right. */
+  setButtons(defs: (ButtonDef | null)[]) {
+    this.btnDefs = defs;
+    this.btns.forEach((b, i) => {
+      const d = defs[i];
+      b.disabled = !d || d.enabled === false;
+      b.classList.toggle('active', !!d?.active);
+      b.classList.toggle('badge', !!d?.badge);
+      b.innerHTML = d ? `<span>${d.label}</span>${d.sub ? `<small>${d.sub}</small>` : ''}` : '';
     });
   }
 
-  /** Refresh the side panels from state. */
-  update(s: GameState | null, room: Room | null, me: FactionId | null) {
-    // Emblem
+  /** Refresh the side panels. */
+  update(s: GameState | null, room: Room | null, me: CharId | null) {
+    // Emblem: who you are
     this.emblem.replaceChildren();
     if (me) {
-      const d = FACTIONS[me];
-      this.emblem.append(canvasCopy(EMBLEMS[me], 'emb-big'), el('div', 'emb-name', d.short), el('div', 'emb-sub', 'YOU'));
+      const d = CHARACTERS[me];
+      this.emblem.append(canvasCopy(SIGILS[me], 'emb-big'), el('div', 'emb-name', d.name), el('div', 'emb-sub', d.title.toUpperCase()));
       this.emblem.style.setProperty('--fc', d.color);
-    } else this.emblem.append(el('div', 'emb-name', 'ELYSIUM'), el('div', 'emb-sub', 'SOVEREIGNTY'));
+    } else this.emblem.append(el('div', 'emb-name', 'ELYSIUM'), el('div', 'emb-sub', 'THE COUNCIL SHIP'));
     // Stats
     this.stats.replaceChildren();
-    if (s && me) {
-      const worlds = Object.values(s.nodes).filter((n) => controller(n) === me).length;
-      const ships = Object.values(s.nodes).reduce((a, n) => a + n.garrison[me], 0);
-      const era = 'era' in s.phase ? s.phase.era : s.phase.kind === 'future' ? 4 : 0;
-      const tension = el('div', 'pellets');
-      for (let i = 0; i < 10; i++) tension.appendChild(el('span', `pel ${i < s.tension ? (s.tension >= 8 ? 'on red' : s.tension >= 5 ? 'on amber' : 'on') : ''}`));
-      this.stats.append(
-        row('CREDITS', `${s.factions[me].credits}₵`), row('WORLDS', String(worlds)), row('FLEETS', String(ships)),
-        el('div', 'stat-k', 'TENSION'), tension,
-        row('ERA', `${Math.max(1, era)}/4`),
-        row('LATTICE', s.lattice === 'held' ? FACTIONS[s.latticeHolder!].short : s.lattice.toUpperCase()),
-      );
+    const p = s?.players.find((x) => x.id === room?.id);
+    if (s && p) {
+      const year = s.phase.kind === 'final' || s.phase.kind === 'ending' ? 2550 : era(s) === 2 ? 2250 : 2240;
+      const v = variantOf(s);
+      const found = p.done.filter((id) => !id.startsWith('gift')).length;
+      const pp = el('div', 'pp-big', `${p.pp}`);
+      if (this.lastPP !== null && p.pp !== this.lastPP) pp.classList.add(p.pp > this.lastPP ? 'up' : 'down');
+      this.lastPP = p.pp;
+      this.stats.append(el('div', 'stat-k', 'POWER POINTS'), pp,
+        row('INFLUENCE', String(p.earned)), row('YEAR', String(year)), row('FOUND', `${found}`),
+        el('div', 'stat-k small', `${DISCOVERY_POOL(v)} SECRETS ABOARD`));
     } else if (room) this.stats.append(el('div', 'stat-k', 'STATUS'), el('div', 'stat-v small', room.state ? 'IN GAME' : 'LOBBY'));
-    // Powers
-    this.powers.replaceChildren(el('div', 'stat-k', 'POWERS'));
-    for (const f of FACTION_IDS) {
-      const d = FACTIONS[f];
-      const seat = s?.seats.find((x) => x.faction === f);
-      const lobbyP = room?.lobby.players.find((p) => p.faction === f);
-      const human = s ? !!seat?.playerId : !!lobbyP;
-      const r = el('button', `power no-advance${f === me ? ' me' : ''}`);
-      r.style.setProperty('--fc', d.color);
-      const trust = s && me && f !== me ? s.trust[f][me] : null;
-      const done = s && (s.submitted.includes(f) || s.ready.includes(f));
-      r.append(canvasCopy(EMBLEMS[f], 'emb-sm'), el('span', 'pw-name', d.short),
-        el('span', 'pw-tag', done ? '✓' : human ? (s ? '' : (lobbyP?.name ?? '').slice(0, 6)) : 'AI'));
-      if (trust !== null) r.appendChild(el('span', `pw-trust ${trust > 0 ? 'pos' : trust < 0 ? 'neg' : ''}`, trust > 0 ? '+'.repeat(Math.min(3, trust)) : trust < 0 ? '−'.repeat(Math.min(3, -trust)) : '·'));
-      if (s && s.pacts.some(([a, b]) => (a === f && b === me) || (b === f && a === me))) r.appendChild(el('span', 'pw-pact', '⛨'));
-      r.addEventListener('click', () => this.onPower?.(f));
-      this.powers.appendChild(r);
+    // Delegates: only the humans who are actually here
+    this.powers.replaceChildren(el('div', 'stat-k', 'DELEGATES'));
+    const rows = s ? s.players.map((x) => ({ id: x.id, name: x.name, char: x.char as CharId | null, pp: x.pp as number | null }))
+      : (room?.lobby.players ?? []).map((x) => ({ id: x.id, name: x.name, char: x.char, pp: null }));
+    for (const r of rows) {
+      const isMe = r.id === room?.id;
+      const online = room ? (room.transport.label === 'offline' || room.online(r.id) || isMe) : true;
+      const status = s ? (online ? statusOf(s, r.id) : 'OFFLINE') : (r.char ? 'PICKED' : 'CHOOSING');
+      const b = el('button', `power no-advance${isMe ? ' me' : ''}${online ? '' : ' offline'}`);
+      b.style.setProperty('--fc', r.char ? CHARACTERS[r.char].color : '#9a8ec0');
+      if (r.char) b.append(canvasCopy(SIGILS[r.char], 'emb-sm'));
+      b.append(el('span', 'pw-name', escapeHtml(r.name.slice(0, 12))), el('span', `pw-tag st-${status.split(' ')[0].toLowerCase()}`, SHORT[status] ?? status));
+      if (r.pp !== null) b.append(el('span', 'pw-pp', `${r.pp}`));
+      b.title = `${r.name}${r.char ? ' · ' + CHARACTERS[r.char].name : ''} · ${status}`;
+      b.addEventListener('click', () => { if (!isMe) this.onPlayer?.(r.id); });
+      this.powers.appendChild(b);
     }
     // Room
     this.roomBox.replaceChildren();
     if (room) {
-      this.roomBox.append(el('div', 'stat-k', room.transport.label === 'offline' ? 'MODE' : 'ROOM'),
-        el('div', 'room-code', room.transport.label === 'offline' ? 'SOLO' : room.code),
-        el('div', 'stat-k small', room.transport.label === 'offline' ? 'vs 4 AI powers' : `${room.lobby.players.length}/5 · ${room.isHost ? 'HOST' : 'GUEST'}`));
-    } else this.roomBox.append(el('div', 'stat-k', 'ELYSIUM'), el('div', 'room-code', 'v0.3'));
+      const solo = room.transport.label === 'offline';
+      this.roomBox.append(el('div', 'stat-k', solo ? 'MODE' : 'ROOM'), el('div', 'room-code', solo ? 'SOLO' : room.code),
+        el('div', 'stat-k small', solo ? 'just you' : `${(s?.players.length ?? room.lobby.players.length)}/5 · ${room.isHost ? 'HOST' : 'GUEST'}`));
+      if (room.hostLost) this.roomBox.append(el('div', 'stat-k small red', 'HOST LOST…'));
+    } else this.roomBox.append(el('div', 'stat-k', 'ELYSIUM'), el('div', 'room-code', 'v0.4'));
   }
 
   // ---- Console --------------------------------------------------------------
 
   clearConsole() { this.console.replaceChildren(); }
 
-  /** A line of dialogue with portrait. auto: ms before auto-advance (multiplayer pacing). */
-  async say(line: Line, tok: Token, auto?: number) {
+  /** A line of dialogue with an animated portrait. auto: ms before auto-advance. */
+  async say(who: Speaker, text: string, tok: Token, auto?: number) {
     if (tok.dead) return;
-    const v = VOICE[line.who] ?? VOICE.kite;
+    const v = VOICE[who] ?? { pitch: 1.4, speed: 24 };
     const box = el('div', 'line');
-    const frames = [portrait(line.who), portrait(line.who, { talk: true }), portrait(line.who, { blink: true })];
+    const frames = [portrait(who), portrait(who, { talk: true }), portrait(who, { blink: true })];
     const cv = canvasCopy(frames[0], 'line-portrait');
     const g = cv.getContext('2d')!;
     let talking = true, f = 0;
     const anim = setInterval(() => { f++; g.clearRect(0, 0, 64, 64); g.drawImage(talking ? frames[f % 2] : f % 24 === 0 ? frames[2] : frames[0], 0, 0); }, 130);
     const body = el('div', 'line-body');
-    const name = el('div', `line-name who-${line.who}`, SPEAKER_NAMES[line.who]);
+    const name = el('div', `line-name`, SPEAKER_NAMES[who]);
+    name.style.color = (CHARACTERS as Record<string, { color: string }>)[who]?.color ?? '';
     const txt = el('div', 'line-text');
     const more = el('div', 'more', '▼');
     body.append(name, txt);
     box.append(cv, body, more);
     this.console.replaceChildren(box);
-    const tw = typewrite(txt, line.text, v.speed, v.pitch);
+    const tw = typewrite(txt, text, v.speed, v.pitch);
     await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
     await tw.done;
     talking = false;
@@ -164,77 +175,63 @@ export class Hud {
     audio.sfx('tick');
   }
 
-  /** Narration without a portrait (intro / future). */
-  async caption(text: string, tok: Token, hold = 2600) {
+  /** Narration without a portrait. */
+  async caption(text: string, tok: Token, hold = 4200) {
     if (tok.dead) return;
     const box = el('div', 'caption');
     const txt = el('div', 'caption-text');
     box.appendChild(txt);
     this.console.replaceChildren(box);
-    const tw = typewrite(txt, text, 30, 0.7);
+    const tw = typewrite(txt, text, 28, 0.7);
     await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
     await tw.done;
     await waitInput(this.stage.root, hold, tok);
   }
 
-  /**
-   * The decision. Short options, no spoilers. If `deadline` is given (ms
-   * epoch, local clock), shows a draining pellet bar and resolves null on
-   * expiry.
-   */
-  choose(prompt: string, options: { id: string; label: string }[], tok: Token, deadline?: number): Promise<string | null> {
+  /** Dialogue options. Keyboard: arrows + Enter, or 1–9. Never fires while typing in chat. */
+  choose(prompt: string, options: { id: string; label: string; cls?: string }[], tok: Token, who?: Speaker): Promise<string | null> {
     return new Promise((resolve) => {
-      const box = el('div', 'choices no-advance');
+      const box = el('div', `choices no-advance${who ? ' with-portrait' : ''}`);
+      if (who) box.appendChild(canvasCopy(portrait(who), 'choice-portrait'));
+      const col = el('div', 'choices-col');
       const head = el('div', 'choices-head');
-      const p = el('div', 'choices-prompt', prompt);
-      const timer = el('div', 'pellets timer');
-      head.append(p, timer);
+      head.append(el('div', 'choices-prompt', prompt));
       const list = el('div', 'choices-list');
       let sel = 0, finished = false;
       const btns = options.map((o, i) => {
-        const b = el('button', 'choice', `<span class="dia"></span><span class="num">${i + 1}</span><span>${o.label}</span>`);
+        const b = el('button', `choice ${o.cls ?? ''}`, `<span class="dia"></span><span class="num">${i + 1}</span><span>${o.label}</span>`);
         b.addEventListener('pointerenter', () => { if (sel !== i) { sel = i; audio.sfx('select'); paint(); } });
         b.addEventListener('click', () => pick(i));
         list.appendChild(b);
         return b;
       });
       const paint = () => btns.forEach((b, i) => b.classList.toggle('sel', i === sel));
-      const total = deadline ? Math.max(1, Math.round((deadline - Date.now()) / 1000)) : 0;
-      const pels = Array.from({ length: Math.min(total, 30) }, () => el('span', 'pel on'));
-      timer.append(...pels);
-      const iv = window.setInterval(() => {
-        if (tok.dead) return finish(null);
-        if (!deadline) return;
-        const left = (deadline - Date.now()) / 1000;
-        const on = Math.ceil((left / total) * pels.length);
-        pels.forEach((pe, i) => pe.classList.toggle('on', i < on));
-        timer.classList.toggle('low', left < 4);
-        if (left <= 0) finish(null);
-      }, 200);
-      let lastSec = -1;
-      const tickIv = window.setInterval(() => { if (deadline) { const s = Math.ceil((deadline - Date.now()) / 1000); if (s !== lastSec && s <= 5 && s > 0) audio.sfx('tick'); lastSec = s; } }, 100);
+      const iv = window.setInterval(() => { if (tok.dead) finish(null); }, 150);
       const key = (e: KeyboardEvent) => {
+        if (isTyping(e)) return;
         if (e.code === 'ArrowDown' || e.code === 'ArrowRight') { sel = (sel + 1) % options.length; audio.sfx('select'); paint(); }
         else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') { sel = (sel + options.length - 1) % options.length; audio.sfx('select'); paint(); }
         else if (/^Digit[1-9]$/.test(e.code)) { const n = +e.code.slice(5) - 1; if (n < options.length) pick(n); }
         else if (e.code === 'Enter' || e.code === 'Space') pick(sel);
+        else if (e.code === 'Escape') { const bye = options.findIndex((o) => o.id === 'bye'); if (bye >= 0) pick(bye); }
         else return;
         e.preventDefault();
       };
       const finish = (id: string | null) => {
         if (finished) return;
         finished = true;
-        clearInterval(iv); clearInterval(tickIv);
+        clearInterval(iv);
         window.removeEventListener('keydown', key);
         resolve(id);
       };
       const pick = (i: number) => {
         audio.sfx('confirm');
         btns[i].classList.add('picked');
-        setTimeout(() => finish(options[i].id), 300);
+        setTimeout(() => finish(options[i].id), 200);
       };
-      setTimeout(() => window.addEventListener('keydown', key), 250);
-      box.append(head, list);
+      setTimeout(() => window.addEventListener('keydown', key), 200);
+      col.append(head, list);
+      box.appendChild(col);
       this.console.replaceChildren(box);
       paint();
     });
@@ -246,10 +243,15 @@ export class Hud {
   }
 }
 
+export const isTyping = (e: Event) => {
+  const t = e.target as HTMLElement | null;
+  return !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t.isContentEditable);
+};
+
 function row(k: string, v: string) {
   const r = el('div', 'stat-row');
   r.append(el('span', 'stat-k', k), el('span', 'stat-v', v));
   return r;
 }
 
-export { sleep };
+export function escapeHtml(s: string) { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!)); }

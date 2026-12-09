@@ -10,7 +10,8 @@
  *  - OfflineTransport: single-player; messages loop back to yourself.
  */
 
-export type Channel = 'lobby' | 'state' | 'up' | 'chat';
+/** lobby | state | up | chatlog | pos | priv/<playerId> */
+export type Channel = string;
 export type Handler = (channel: Channel, msg: unknown) => void;
 
 export interface Transport {
@@ -34,13 +35,15 @@ export class MqttTransport implements Transport {
   label = 'internet';
   /** Hostname of the relay actually in use (shared in invite links). */
   relay = '';
+  /** Full URL of the relay in use (saved for rejoining). */
+  url = '';
   private client: import('mqtt').MqttClient | null = null;
   private base = '';
   constructor(private brokers: string[] = DEFAULT_BROKERS) {}
 
   async connect(room: string, onMessage: Handler) {
     const mqtt = (await import('mqtt')).default;
-    this.base = `elysium/v3/${room}`;
+    this.base = `elysium/v4/${room}`;
     let lastErr: unknown = null;
     for (const url of this.brokers) {
       try {
@@ -53,6 +56,7 @@ export class MqttTransport implements Transport {
         this.client = client;
         this.label = 'internet · ' + new URL(url).hostname;
         this.relay = new URL(url).hostname;
+        this.url = url;
         client.on('message', (topic, payload) => {
           const ch = topic.slice(this.base.length + 1) as Channel;
           try { onMessage(ch, JSON.parse(payload.toString())); } catch { /* ignore malformed */ }
@@ -67,7 +71,7 @@ export class MqttTransport implements Transport {
   }
 
   publish(channel: Channel, msg: unknown, retain = false) {
-    this.client?.publish(`${this.base}/${channel}`, JSON.stringify(msg), { qos: 1, retain });
+    this.client?.publish(`${this.base}/${channel}`, JSON.stringify(msg), { qos: channel === 'pos' ? 0 : 1, retain });
   }
 
   close() {
@@ -90,12 +94,15 @@ export class LocalTransport implements Transport {
     this.bc = new BroadcastChannel('elysium-' + room);
     this.bc.onmessage = (e) => onMessage(e.data.ch, e.data.msg);
     // Deliver retained messages, like an MQTT broker would.
-    for (const ch of ['lobby', 'state'] as Channel[]) {
-      try {
-        const raw = localStorage.getItem(`elysium.retain.${room}.${ch}`);
+    const prefix = `elysium.retain.${room}.`;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k?.startsWith(prefix)) continue;
+        const ch = k.slice(prefix.length), raw = localStorage.getItem(k);
         if (raw) setTimeout(() => onMessage(ch, JSON.parse(raw)), 0);
-      } catch { /* ignore */ }
-    }
+      }
+    } catch { /* ignore */ }
   }
 
   publish(ch: Channel, msg: unknown, retain = false) {

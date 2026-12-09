@@ -1,6 +1,5 @@
 import './styles.css';
 import { Stage } from './engine/stage';
-import { App } from './ui/app';
 
 const stage = new Stage(document.getElementById('app')!);
 const q = new URLSearchParams(location.search);
@@ -13,8 +12,9 @@ async function boot() {
     else dev.previewScene(stage, q.get('scene')!);
     return;
   }
+  const { App } = await import('./ui/app');
   const app = new App(stage);
   app.title();
-  (window as unknown as { elysium: App }).elysium = app;
+  (window as unknown as { elysium: unknown }).elysium = app;
 }
 void boot();

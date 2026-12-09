@@ -1,112 +1,159 @@
 /**
  * ELYSIUM game model. Pure, JSON-serialisable, deterministic.
  *
- * The host's browser runs the rules (src/game) and broadcasts GameState;
- * every client renders from it. Nothing in src/game touches the DOM.
+ * The host's browser runs the rules (src/game) and broadcasts the public
+ * GameState; every client renders from it. Secrets (votes, alliances,
+ * private notices) live in `secret` and never leave the host except as each
+ * player's own PrivateView. Nothing in src/game touches the DOM.
  */
 
-export type FactionId = 'concord' | 'mirrow' | 'vanta' | 'halcyon' | 'drift';
-export const FACTION_IDS: FactionId[] = ['concord', 'mirrow', 'vanta', 'halcyon', 'drift'];
+/** The five playable delegates. */
+export type CharId = 'juno' | 'mimi' | 'nix' | 'vera' | 'luna';
+export const CHAR_IDS: CharId[] = ['juno', 'mimi', 'nix', 'vera', 'luna'];
 
-export type NodeId = 'terra' | 'luna' | 'vanta' | 'foundry' | 'ceres' | 'mire' | 'europa' | 'deep' | 'titan';
+/** Everyone who can speak in a dialogue box (portrait keys). */
+export type Speaker =
+  | CharId
+  | 'ely' | 'kettle' | 'zib' | 'fluffy' | 'motherboard' | 'librarian' | 'planet' | 'planetglad' | 'barber' | 'goose' | 'pip' | 'vess'
+  // Legacy portraits kept from v0.3 and recast in the new story
+  | 'kite' | 'oru' | 'halloran' | 'quill' | 'lumen' | 'varga' | 'sela';
 
-export interface MapNode {
-  id: NodeId;
-  name: string;
-  /** Position on the 480x270 map. */
-  x: number;
-  y: number;
-  links: NodeId[];
-  influence: Record<FactionId, number>;
-  garrison: Record<FactionId, number>;
-  scarred: boolean;
-  /** Destroyed outright (Luna can be lost). */
-  lost: boolean;
-}
+export type RoomId = 'observatory' | 'archive' | 'hall' | 'menagerie' | 'engine' | 'vault' | 'crawl';
+/** The ring of the ship, left to right. The crawlspace is reached through a vent. */
+export const RING: RoomId[] = ['observatory', 'archive', 'hall', 'menagerie', 'engine', 'vault'];
 
-export interface Seat {
-  faction: FactionId;
-  /** Network player id, or null for an AI seat. */
-  playerId: string | null;
-  name: string;
-}
-
-export interface FactionState {
-  credits: number;
-  /** Notable acts, used for the ending chronicle. */
-  deeds: string[];
-}
-
-export type OrderKind = 'expand' | 'fortify' | 'trade' | 'pact' | 'sabotage' | 'strike';
-
-export interface Order {
-  kind: OrderKind;
-  node?: NodeId;
-  target?: FactionId;
-}
+/** Which timeline the world is in. */
+export type Branch = 'A' | 'B';
+export type Second = 'A1' | 'A2' | 'B1' | 'B2';
+/** World variant used by rooms, NPCs and interactions. */
+export type Variant = 'e1' | 'A' | 'B';
 
 export type Phase =
   | { kind: 'lobby' }
-  | { kind: 'intro'; until: number }
-  | { kind: 'event'; era: number; until: number }
-  | { kind: 'event-result'; era: number; until: number }
-  | { kind: 'command'; era: number; until: number }
-  | { kind: 'command-result'; era: number; until: number }
-  | { kind: 'future' };
+  | { kind: 'intro' }
+  | { kind: 'explore'; era: 1 | 2 }
+  | { kind: 'council'; era: 1 | 2 }
+  | { kind: 'verdict'; era: 1 | 2 }
+  | { kind: 'final' }
+  | { kind: 'ending' };
 
-export type LatticeState = 'kite' | 'held' | 'web' | 'dark' | 'contested';
-
-/** A line of narration produced by the rules, rendered by the UI. */
-export type Line = { who: Speaker; text: string };
-export type Speaker = 'kite' | 'oru' | 'halloran' | 'quill' | 'lumen' | 'varga' | 'sela';
-
-export interface EventResult {
-  era: number;
-  /** What each faction chose (revealed to all). */
-  choices: Record<FactionId, string>;
-  /** Scene action to play (e.g. 'europa:intercept'). */
-  act: string;
-  lines: Line[];
-  /** The same outcome, reported by each faction's media. */
-  news: Partial<Record<FactionId, string>>;
+export interface Player {
+  id: string;
+  name: string;
+  char: CharId;
+  /** Spendable Power Points. */
+  pp: number;
+  /** Lifetime Power Points earned (influence). Never goes down except for penalties. */
+  earned: number;
+  /** Last room the player reported (host uses it to check Nix's reach). */
+  room: RoomId;
+  /** Interactions this player has completed (anti-farming). */
+  done: string[];
+  items: string[];
+  /** Knowledge flags (clues heard, tries used…). */
+  flags: string[];
+  /** Hints collected, shown in the journal. */
+  journal: string[];
+  /** Chat bookkeeping (anti-spam, rewards, penalties). */
+  chat: ChatBook;
+  /** Era in which Nix last used the pickpocket gift. */
+  stoleEra: number;
 }
 
-export interface CommandResult {
-  era: number;
-  orders: Record<FactionId, Order[]>;
-  log: { faction: FactionId | null; text: string; tone: 'good' | 'bad' | 'neutral' | 'alarm' }[];
-  strikes: NodeId[];
+export interface ChatBook {
+  recent: { text: string; at: number }[];
+  rewards: number;     // constructive rewards this era
+  lastReward: number;  // ms
+  offenses: number;    // this game
+  mutedUntil: number;  // ms
+  lastPenalty: number; // ms
+}
+
+export interface Notice {
+  seq: number;
+  kind: 'reward' | 'penalty' | 'info' | 'ability' | 'alliance' | 'reject';
+  text: string;
+  pp?: number;
+  /** Interaction this notice answers (the dialogue waits for it). */
+  act?: string;
+  lines?: string[];
+}
+
+export interface FeedItem { seq: number; text: string; char?: CharId }
+
+export interface Vote { option: string; points: number }
+
+export interface CouncilRecord {
+  era: 1 | 2;
+  /** Per player, revealed once everyone has voted. */
+  votes: Record<string, Vote | null>;
+  totals: Record<string, number>;
+  voters: Record<string, number>;
+  winner: string;
+  /** How a tie was settled, if it was. */
+  tiebreak: null | { rule: 'headcount' | 'influence' | 'charter'; text: string };
+  /** Persuasion and alliance results, public summary lines. */
+  notes: string[];
+}
+
+export interface Secret {
+  votes: Record<string, Vote>;
+  leans: Record<string, { option: string; at: number }>;
+  talk: { from: string; to: string | null; at: number }[];
+  finals: Record<string, string>;
+  alliances: [string, string][];
+  offers: [string, string][]; // [from, to]
+  allyRewarded: string[];     // `${era}:${pid}`
+  notices: Record<string, Notice[]>;
 }
 
 export interface GameState {
-  v: 3;
+  v: 4;
   seed: number;
   rng: number;
-  seats: Seat[];
   phase: Phase;
-  nodes: Record<NodeId, MapNode>;
-  factions: Record<FactionId, FactionState>;
-  /** trust[a][b]: how a feels about b, -5..5 */
-  trust: Record<FactionId, Record<FactionId, number>>;
-  pacts: [FactionId, FactionId][];
-  tension: number; // 0..10
-  harm: number;
-  lattice: LatticeState;
-  latticeHolder: FactionId | null;
-  flags: Record<string, boolean>;
-  /** Hidden submissions for the current phase. Host-only meaning; stripped before broadcast. */
-  pending: {
-    event: Partial<Record<FactionId, string>>;
-    orders: Partial<Record<FactionId, Order[]>>;
-  };
-  /** Which factions have submitted this phase (safe to show). */
-  submitted: FactionId[];
-  /** Who clicked "continue" on result screens. */
-  ready: FactionId[];
-  lastEvent: EventResult | null;
-  lastCommand: CommandResult | null;
-  /** Timing scale: 0 = untimed (single-player), 1 = normal timers. */
-  timed: boolean;
+  players: Player[];
+  /** Who has finished the current phase (Ready for Council, voted, decided…). */
+  ready: string[];
+  /** Players the host stopped waiting for (disconnected for a while). */
+  absent: string[];
+  branch: Branch | null;
+  second: Second | null;
+  /** World flags: shared changes everyone sees (Zib freed, planet glowing…). */
+  world: string[];
+  /** Unique discoveries: interaction id → player who claimed it. */
+  claimed: Record<string, string>;
+  councils: CouncilRecord[];
+  /** Revealed at the ending. */
+  finals: Record<string, string> | null;
+  /** Frozen by the host at the ending (needs secrets the clients never see). */
+  result: GameResult | null;
+  feed: FeedItem[];
+  seq: number;
+  secret: Secret;
 }
 
-export const ORDERS_PER_TURN = 2;
+/** What each player additionally receives about themself. */
+export interface PrivateView {
+  id: string;
+  notices: Notice[];
+  allies: string[];
+  offersIn: string[];
+  offersOut: string[];
+  myVote: Vote | null;
+  myFinal: string | null;
+  /** Mimi's gift: the running point totals while the council votes. */
+  tally: Record<string, number> | null;
+}
+
+export interface GameResult {
+  outcome: string;
+  name: string;
+  text: string;
+  weights: Record<string, number>;
+  endings: Record<string, { title: string; text: string; mood: 'light' | 'grey' | 'dark'; choice: string; lines: string[]; fate: string }>;
+  /** Alliances are revealed at the end. */
+  alliances: [string, string][];
+}
+
+export const START_PP = 3;

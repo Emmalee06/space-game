@@ -5,7 +5,7 @@
 | Layer | Folder | Rule |
 | --- | --- | --- |
 | Rules | `src/game` | Pure TypeScript, deterministic (seeded RNG stored in state), JSON-serializable. No DOM. Runs on the host, and in tests. |
-| Network | `src/net` | Moves lobby/state/actions between players. Knows nothing about rendering. |
+| Network | `src/net` | Moves lobby/state/actions/chat/positions between players. Knows nothing about rendering. |
 | Art | `src/art` | Procedural pixel art drawn into a 480×270 canvas. Reads state, never writes it. |
 | Engine | `src/engine` | Stage (frame + viewport + transitions + post effects), pixel primitives, audio, tweens. |
 | UI | `src/ui` | The console HUD and per-phase presentation. Sends actions, renders state. |
@@ -13,27 +13,30 @@
 ## The game loop (`src/game/game.ts`)
 
 ```
-lobby → intro → event(1) → event-result(1) → command(1) → command-result(1) → event(2) … event(4) → event-result(4) → future
+lobby → intro → explore(1) → council(1) → verdict(1) → explore(2) → council(2) → verdict(2) → final → ending
 ```
 
-- `act(state, faction, action, now)` applies a player's action. `tick(state, now)` advances when everyone is in or time is up.
-- AI seats submit immediately when a phase opens (`src/game/ai.ts`). They play the same rules and see the same public information.
-- **Crises** (`events.ts`) are N-player dilemmas. `resolve(state, choices)` looks at the *combination* of answers (for example, two powers claiming the keys at once causes a standoff). It returns scene actions, lines and per-power news.
-- **Orders** (`orders.ts`) resolve simultaneously in a fixed order: diplomacy, economy, expansion, sabotage, strikes. Then income is paid, and if tension has reached 10 the sky burns.
-- **The future** (`future.ts`) turns the final state into a shared ending, vignettes, a sovereignty ranking and each power's legacy.
+- **No timers.** `advance()` moves on only when every present player is in `ready` (finished the briefing, Ready for Council, voted, decided). Players who have been offline longer than the grace period are marked `absent` and not waited for; they are waited for again as soon as they come back.
+- **Only humans are seated.** `createGame()` takes the players in the lobby; there is no AI.
+- `act(state, player, action, now)` applies an action: `ready`, `interact`, `room`, `lean`, `vote`, `final`, `steal`, `ally`. `chat()` moderates and scores a message.
+- **Interactions** (`world.ts`) are data: requirements (`char`, `item`, `flag`, `world`, `present`…), rewards, items, flags, world changes, journal lines. The host validates them with `interactionProblem()`, so a client can't award itself points.
+- **NPC dialogue** is a small tree per NPC and per era (`NPCS`). Options can require a delegate (gift options), an item or a flag, and can perform an interaction.
+- **Councils** (`story.ts`): `tally()` sums committed points; ties go to headcount, then the most influential delegate, then the Charter. `resolveCouncil()` also pays out alliances and sets `branch` / `second`.
+- **Finals and endings:** each player's final decision pushes toward one of two collective outcomes (weighted by remaining PP and allies). `endingFor()` builds a personal ending from the branch, choice, collective outcome, influence, alliances and what they did aboard. The host freezes everything into `state.result` at the end, because it depends on secrets clients never see.
 
-## Presentation (`src/ui/gameView.ts`)
+## Secrets
 
-The view watches the room. When the phase changes, it cancels the running presentation (a `Token`) and starts the next one: scene transitions, dialogue, choices, reveals, the command console, the thousand-year jump. This means a slow reader can never desync: the host's state is always the truth.
+`state.secret` (votes, leans, alliances, offers, final choices, private notices) never leaves the host. `publicView()` strips it; each player receives `privateView()` on their own channel: their notices, allies, offers, their own vote and, for Mimi during Council, the running tally.
 
-## The console frame
+## Presentation (`src/ui`)
 
-`art/frame.ts` paints the bezel (metal plates, screws, recessed screens) into a 640×360 canvas. `LAYOUT` defines the recesses, and the HUD's DOM elements are positioned on exactly the same coordinates. Everything is sized in art pixels via `--u`, so text and art share one grid at any integer scale.
+- `gameView.ts` watches the room. When the phase changes it cancels the running presentation (a `Token`) and starts the next: the intro beats, exploration (movement, hotspots, dialogue, notices → toasts), the Council panel, the vote reveal, time jumps, the final decision, endings.
+- `cinema.ts` plays story beats: each beat names a scene (`europa`, `cityA`, `raceB:dominion`, `future:A1`…) and an optional act that changes what the scene shows.
+- `chatDock.ts` is the always-available chat. It only sends chat.
+- `hud.ts` is the console: you, the delegates and their statuses, the tool buttons, the knob, dialogue.
 
 ## Adding things
 
-- **A crisis:** add an `EventDef` to `EVENTS` in `events.ts`, with its scene and resolution. AI scoring lives in `aiEventChoice`.
-- **An order:** add it to `ORDER_DEFS`, validate it in `orderProblem`, resolve it in `resolveOrders`, and teach `aiOrders` about it.
-- **A world:** add a `NodeDef` in `map.ts` and a look in `art/scenes/map.ts`.
-- **A power:** add it to `FACTION_IDS`/`FACTIONS`, give it a portrait painter in `art/characters.ts`, an emblem and a ship sprite.
-- **An ending:** add it to `ENDINGS` and a rule in `pickEnding`. `npm test` checks the endings stay reachable.
+- **A discovery:** add an `Interaction` to `I` in `world.ts` and a `Hotspot` (rect in scene pixels) that triggers it. `npm test` checks every reference resolves.
+- **An NPC:** add an `NpcDef` with nodes per era, a hotspot, a portrait in `art/cast.ts` and an in-room drawer in `art/ship.ts`.
+- **A council or final option:** edit `COUNCILS` / `FINALS` in `story.ts`, then write `PERSONAL` endings for it. Tests check every ending exists and is reachable.

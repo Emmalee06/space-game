@@ -1,70 +1,68 @@
 # ELYSIUM
 
-*Sovereignty in a shared sky. A grand-strategy, multiplayer pixel-art game.*
+*A dark, story-driven multiplayer pixel-art game about the future of a civilization.*
 
-> **How can we keep space peaceful when countries depend on it for military and national security?**
-
-Five powers share one solar system and one web of satellites, the **Lattice**, which guides every ship and carries every voice. It was built to keep everyone safe. Anything that can keep you safe can also be aimed.
-
-You lead one of those powers through one decade. Then the game jumps **a thousand years** ahead to show what everyone did with it.
+**2240.** Thirteen living alien ships drift to the edge of Earth's territory and ask for shelter. Aboard the council ship **ELYSIUM**, up to five delegates are woken from cryo to decide what humanity answers, and they will wake again ten years later, and three hundred years later, to live with what they chose.
 
 **Play:** https://space-game-swart-kappa.vercel.app
 
-- **2–5 players online** (room codes, no accounts), or **solo vs 4 AI powers**
-- **Grand strategy:** credits, influence, fleets, trust, pacts, sabotage, strikes, and a global tension meter
-- **Interactive story:** four crises where everyone answers *in secret* and the outcome depends on what *everyone* chose
-- **8 possible futures**, a sovereignty scoreboard, and each power's legacy written by history
-- About **6 minutes** per game. Every pixel and sound is generated in code.
-
-![Title](docs/screenshots/title.png)
-![Choose a power](docs/screenshots/factions.png)
-![Command phase](docs/screenshots/command.png)
-![Multiplayer, with quick-chat diplomacy](docs/screenshots/multiplayer.png)
-![An unknown fleet at Europa](docs/screenshots/europa.png)
-![Mire](docs/screenshots/mire.png)
-![Twelve seconds](docs/screenshots/launch.png)
-![Year 3300](docs/screenshots/ending.png)
+- **1–5 real players** online (room codes, no accounts). **No bots ever fill empty seats:** if two people join, two people play.
+- **Explore the ship**: talk to its unusual crew, solve their problems, find secrets, earn **Power Points**.
+- **Two Councils** where everyone spends Power Points on a vote. Then time jumps **10 years**, and **300 years**.
+- **Four timelines, one final personal decision each, and personalized endings** for every delegate.
+- About **5 minutes**. **No timers**: the group moves on together when everyone is ready.
+- Every pixel and sound is generated in code.
 
 ---
 
 ## How a game works
 
 ```
-INTRO ─▶ CRISIS 1 ─▶ COMMAND ─▶ CRISIS 2 ─▶ COMMAND ─▶ CRISIS 3 ─▶ COMMAND ─▶ CRISIS 4 ─▶ +1000 YEARS
+Enter → Choose a delegate → Explore → Council (vote with PP) → 10-year jump
+      → Explore the changed ship → Second Council → 300-year jump
+      → Your final decision → Your ending + everyone's fates
 ```
 
-| Phase | What you do |
+Every player finishes the current phase before the group advances. The delegate list on the left shows everyone's status: **PLAYING**, **READY** (for Council), **VOTING**, **VOTED**, **DECIDING**, **DECIDED**, or **OFFLINE**.
+
+### The story
+
+```
+2240 THE ARRIVAL ── accept ──▶ 2250 THE NEW NEIGHBOURS ── equal rights ─▶ 2550 THE SHARED CIVILIZATION   (punish the attackers / protect the peace)
+                  │                                    └─ human control ─▶ 2550 THE ALIEN UPRISING       (resist / negotiate / cooperate)
+                  └─ reject ──▶ 2250 THE SPACE RACE ──── cooperate ─────▶ 2550 THE INDEPENDENT ALLIANCE (unite against / allow the expansion)
+                                                       └─ compete ──────▶ 2550 THE HUMAN DOMINION       (negotiate / destroy the rebellion)
+```
+
+Each era has its own cinematic scenes (the Europa border, human and Sela cities, the race for planets, occupied Earth, the Dominion) and the ship itself changes between eras: new chairs shaped for wings, protest flyers, stripped corridors, a security drone in the crawlspace.
+
+### Power Points
+
+| Source | How |
 | --- | --- |
-| **Crisis** | A shared dilemma: an unknown fleet, the Lattice's targeting keys, Mire's ocean, a missile launch. Everyone picks an answer in secret. Then *The System Answered* reveals every power's choice, and each power's media reports it its own way. |
-| **Command** | Give **two orders**, then turn the **TRANSMIT** knob. Everyone's orders resolve at the same time. |
-| **+1000 years** | The shared future (who holds the sky, what happened to Mire, the Foundry, Luna, the Sela), the ending, the sovereignty scoreboard and each power's legacy. |
+| **Exploration** | Hidden clues, glinting objects, a locked crawlspace, a password, a lever puzzle, a forbidden shelf. Rarer finds are worth more (common 1, uncommon 2, rare 3, legendary 5). Every find counts once per player; some relics can only be claimed by the first delegate to reach them. |
+| **The crew** | Help them, understand them, and they help you: Zib the electric frog, Fluffy the six-winged horse, Motherboard (who forgot its password), the Mushroom Librarian, the Sad Little Planet, the Space Barber, Kettle the steward, and in later eras Ambassador Vess, General Goose and Pip. Some of them remember you ten years later. |
+| **Chat** | Constructive messages earn a little (rate-limited, no farming). Cussing, abuse and harassment cost points and can mute you. **Persuasion** earns influence only when it actually changes someone's vote. Forming a secret alliance earns +1, and allies who vote together and win earn more. |
 
-**Orders**
+Chat is always open (press **T**), including during Councils. Chat never casts a vote: votes have their own **CAST VOTE** button.
 
-| Order | Cost | Effect |
+### Councils
+
+Pick an option and commit any number of your Power Points (committed points are spent). **The option with the most points wins.** For example: A votes Accept with 5, B Reject with 3, C Accept with 2, D Reject with 1 → Accept 7, Reject 4 → Accept wins.
+
+Votes stay secret until everyone has voted, then the reveal shows every vote. **Ties** are settled fairly, never randomly: the side with more delegates wins; if still tied, the side of the most influential delegate wins; if still tied, the Charter's default applies.
+
+### The five delegates
+
+| Delegate | Personality | Hidden gift (revealed in play) |
 | --- | --- | --- |
-| EXPAND | 1₵ | +2 influence on a world you can reach |
-| FORTIFY | 2₵ | Station a fleet. Counts double, but raises tension and worries neighbours. |
-| TRADE | free | Credits for both sides, and more if they trade back |
-| PACT | free | Non-aggression, but only if they offer one back the same turn |
-| SABOTAGE | 2₵ | Erode everyone else's influence on a world. Secret, unless the sky can see you. |
-| STRIKE | 3₵ | Destroy every other fleet on a world. It scars the world permanently and raises tension by 3. |
+| **JUNO** | The Friendly One | Extra hints and secret dialogue; +1 more whenever she helps someone |
+| **MIMI** | The Smart One | Reads codes and patterns, hacks machines, sees the live vote totals at Council |
+| **NIX** | The Trickster | Can pickpocket up to 2 PP from someone in the same room, once per era; 1 in 3 chance of being caught |
+| **VERA** | The Oracle | Incomplete visions of what each choice might lead to |
+| **LUNA** | The Charmer | Charms and distracts the crew, special dialogue, slips past threats |
 
-A world belongs to whoever has the most influence plus fleets there (fleets count double). Controlled worlds pay credits every round. **At tension 10, somebody fires whether they meant to or not.**
-
-## The powers
-
-![The cast](docs/screenshots/cast.png)
-
-| Power | Species | Leader |
-|---|---|---|
-| **The Concord** | Humans | Director Ines Varga |
-| **The Mirrow** | Amphibian choir-folk | Oru, Elder of the Shallows |
-| **Vanta** | Augmented humans, surveillance state | Admiral Halloran |
-| **Halcyon Extraction** | The Aurel (gold-crested) | Chairman Quill |
-| **The Drift** | Gas-giant medusae | Lumen-of-Many |
-
-KITE, the Lattice's caretaker AI, narrates. The Sela, moth-winged refugees, are the strangers who arrive in the first crisis.
+The selection screen shows only name, portrait and personality; the gift is revealed with an animation the first time you explore. NPCs only offer gift options for the delegates actually in the session.
 
 ---
 
@@ -85,19 +83,15 @@ Then open http://localhost:5173.
 | --- | --- |
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` | Type-check and build into `dist/` |
-| `npm test` | Rules tests: hundreds of full games, determinism, and reachability of every ending |
+| `npm test` | Rules tests: all branches, ties, secrecy, persuasion, anti-farming, chat moderation, 200 random games |
 | `npm run relay:local` | Start a local multiplayer relay on `ws://localhost:8899` |
-| `npm run test:mp` | Three browser players play a full online game against the local relay (needs `dev` and `relay:local` running) |
+| `npm run test:mp` | Three browser players play a full online game against the local relay, one of them disconnecting and rejoining (needs `dev` and `relay:local` running) |
 
-**Testing multiplayer yourself:**
-- Open several windows with `?broker=ws://localhost:8899` while `npm run relay:local` is running.
-- Or, with no relay at all, use `?net=local` to play between tabs of the same browser.
+**Testing multiplayer yourself:** open several windows with `?broker=ws://localhost:8899` while `npm run relay:local` runs, or use `?net=local` to play between tabs of one browser.
 
-**Dev tools:** `?gallery` shows every portrait. `?scene=map` (or `galaxy`, `europa`, `orbit`, `mire`, `mire:drained`, `launch`, `future`, `jump`) previews a single scene.
+**Dev tools:** `?gallery` shows every portrait. `?scene=room:hall:A` (any room, variant `e1`/`A`/`B`), `?scene=city:attack`, `?scene=race:dominion`, `?scene=europa`, `?scene=jump`… preview a single scene.
 
 ## Deploying
-
-The project is set up for Vercel:
 
 ```bash
 npx vercel deploy --prod
@@ -110,14 +104,14 @@ Multiplayer needs no server of our own: players connect through public MQTT rela
 ```
 src/
   game/     the rules: pure, deterministic, host-authoritative (no DOM)
-            types, factions, map, orders, events (the four crises), ai, game (phases), future (endings, scores)
-  net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state sync, chat)
-  art/      procedural pixel art: palette, sky, planets, ships, characters, frame (the console bezel),
-            scenes/ (map, space events, Mire)
-  engine/   stage (canvas, scaling, transitions), paint (pixel primitives), audio (procedural WebAudio), tween, noise
-  ui/       app (title, lobby), hud (console panels, buttons, dialogue), gameView (phase presentation)
+            types, characters, story (councils, finals, endings), world (rooms, hotspots, NPC dialogue,
+            interactions), chat (moderation), game (the referee: actions, phases, votes, endings)
+  net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state + private views, chat, positions, rejoin)
+  art/      procedural pixel art: cast portraits, ship rooms and NPCs, timeline scenes, space, frame (the console)
+  engine/   stage (canvas, scaling, transitions), paint, audio (procedural WebAudio), tween, noise
+  ui/       app (title, character select, lobby, rejoin), hud (console), gameView (phases), cinema, chatDock
 tests/      rules tests
 scripts/    local relay + multiplayer end-to-end test
 ```
 
-More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) · [docs/AI.md](docs/AI.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
+More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
