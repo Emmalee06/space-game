@@ -1,6 +1,8 @@
 import { act, advance, chat, createGame, privateView, publicView, start, type Action } from '../game/game';
 import type { CharId, GameState, PrivateView, RoomId } from '../game/types';
 import { CHAR_IDS } from '../game/types';
+import { BOT_PREFIX, botAnswers, botSays, botStep, isBot } from '../game/ai';
+import { CHARACTERS } from '../game/characters';
 import type { Transport } from './transport';
 
 /**
@@ -95,6 +97,7 @@ export class Room {
   get seated() { return !!this.state?.players.some((p) => p.id === this.id); }
   hostNow() { return Date.now() + this.clockOffset; }
   online(id: string) { return this.lobby.players.find((p) => p.id === id)?.online ?? false; }
+  get solo() { return this.transport.label === 'offline'; }
   get hostLost() { return !this.isHost && Date.now() - this.lastHostMsg > 15_000; }
 
   async join() {
@@ -151,6 +154,8 @@ export class Room {
   startGame() {
     if (!this.isHost) return;
     const seats = this.lobby.players.filter((p) => p.char).map((p) => ({ id: p.id, name: p.name, char: p.char! }));
+    // Solo: the empty seats are AI delegates. Online games are people only.
+    if (this.solo) for (const c of CHAR_IDS) if (!seats.some((x) => x.char === c)) seats.push({ id: BOT_PREFIX + c, name: `${CHARACTERS[c].name} (AI)`, char: c });
     this.state = createGame(seats, Math.floor(Math.random() * 2 ** 31));
     start(this.state);
     this.lobby.started = true;
@@ -180,7 +185,9 @@ export class Room {
     if (!this.state) return;
     // Offline for a while → stop waiting for them. Back online → wait again.
     let changed = false;
+    if (this.solo) changed = this.runBots(now) || changed;
     for (const sp of this.state.players) {
+      if (isBot(sp.id)) continue;
       const lp = this.lobby.players.find((x) => x.id === sp.id);
       const gone = !lp || now - lp.seen > GRACE_MS;
       const absent = this.state.absent.includes(sp.id);
@@ -188,6 +195,35 @@ export class Room {
       if (!gone && absent) { this.state.absent = this.state.absent.filter((x) => x !== sp.id); changed = true; }
     }
     if (advance(this.state) || changed) this.pushState();
+  }
+
+  /** Solo only: each AI delegate takes one step per tick, so they are seen to play. */
+  private runBots(now: number): boolean {
+    const s = this.state!;
+    let changed = false;
+    for (const b of s.players.filter((p) => isBot(p.id))) {
+      for (const [from, to] of [...s.secret.offers]) if (to === b.id) changed = act(s, b.id, { type: 'ally', op: botAnswers(s, b, from), with: from }, now) || changed;
+      const a = botStep(s, b);
+      if (a) {
+        const r = act(s, b.id, a, now);
+        changed = r || changed;
+        if (a.type === 'vote' && s.secret.votes[b.id]) this.pushSay(b.id, b.name, b.char, botSays(s, b, a.option), now);
+      }
+      // Where they stand aboard (the ship shows them in the room they are in).
+      const x = 160 + ((b.char.charCodeAt(0) * 37 + b.room.length * 53) % 360);
+      const old = this.positions.get(b.id);
+      const pos: Pos = { id: b.id, room: b.room, area: '', x: old?.room === b.room ? old.x : x, y: 214 + (b.char.length % 3) * 8, face: 'd', moving: false, at: now };
+      this.positions.set(b.id, pos);
+      this.posListeners.forEach((f) => f(pos));
+    }
+    return changed;
+  }
+
+  private pushSay(from: string, name: string, char: CharId, text: string, now: number) {
+    this.chat.push({ seq: ++this.chatSeq, from, name, char, to: null, text, at: now });
+    if (this.chat.length > 60) this.chat.shift();
+    this.pushChat();
+    this.emit();
   }
 
   private handleUp(m: UpMsg) {

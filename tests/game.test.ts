@@ -314,3 +314,23 @@ describe('endings', () => {
     expect(seen.size).toBe(8); // every branch × collective outcome reachable
   });
 });
+
+describe('AI delegates (solo)', () => {
+  it('play a whole game by themselves, deterministically', async () => {
+    const { botStep } = await import('../src/game/ai');
+    const { createGame, start, act, advance } = await import('../src/game/game');
+    const run = (seed: number) => {
+      const s = createGame((['juno', 'mimi', 'nix', 'vera', 'luna'] as const).map((c) => ({ id: `bot-${c}`, name: c, char: c })), seed);
+      start(s);
+      for (let i = 0; i < 2000 && s.phase.kind !== 'ending'; i++) {
+        for (const p of s.players) { const a = botStep(s, p); if (a) act(s, p.id, a, i * 1000); }
+        advance(s);
+      }
+      return s;
+    };
+    const a = run(7), b = run(7);
+    expect(a.phase.kind).toBe('ending');
+    expect(a.result?.outcome).toBe(b.result?.outcome);
+    expect(a.players.some((p) => p.earned > 3)).toBe(true);
+  });
+});

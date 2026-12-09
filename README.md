@@ -8,7 +8,7 @@ You are one of five delegates woken aboard the council ship **Elysium**. Walk th
 
 **Play:** https://space-game-swart-kappa.vercel.app
 
-- **Only real people play.** 1–5 delegates, room codes, no accounts, no AI seats.
+- **Online, only real people play:** 1–5 delegates, room codes, no accounts, no AI seats. **Solo**, the other four delegates are played by AI: they explore, argue at the table, vote with their Power Points and make their own last decision.
 - **No timers.** Every step waits for the delegates present. Everyone sees who is still playing, voting or deciding.
 - **Drop out, come back.** A delegate who disconnects is waited for a little while, then the others carry on; **REJOIN** puts you back in your seat with your Power Points, items and notes.
 

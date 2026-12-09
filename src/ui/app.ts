@@ -63,7 +63,7 @@ export class App {
     box.append(
       el('div', 'menu-row', '<span class="lbl">YOUR NAME</span>'), nameIn,
       el('div', 'menu-btns'),
-      el('div', 'menu-foot', `1–${MAX_PLAYERS} players · only the people in the room play · no timers`),
+      el('div', 'menu-foot', `1–${MAX_PLAYERS} players online (people only) · solo with AI delegates · no timers`),
     );
     const btns = box.querySelector('.menu-btns')!;
     const joinWrap = el('div', 'join-wrap'); joinWrap.append(code, join);
@@ -144,7 +144,7 @@ export class App {
       const owner = (c: CharId) => { const p = l.players.find((x) => x.char === c); return p && p.id !== room.id ? p.name : null; };
       this.stage.overlay.replaceChildren(this.cards((c) => room.pick(c), owner, room.myChar));
       if (solo) {
-        this.hud.console.replaceChildren(el('div', 'lobby no-advance', '<div class="dim"><b class="hl">Choose your delegate.</b> You play alone: nobody else sits at the table. Each delegate has a hidden gift, which wakes once you are aboard.</div>'));
+        this.hud.console.replaceChildren(el('div', 'lobby no-advance', '<div class="dim"><b class="hl">Choose your delegate.</b> The other four delegates are played by the ship\'s AI. Each delegate has a hidden gift, which wakes once you are aboard.</div>'));
       } else {
         const relay = (room.transport as { relay?: string }).relay;
         const net = new URLSearchParams(location.search).get('net');

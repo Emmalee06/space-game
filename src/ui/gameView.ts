@@ -338,10 +338,12 @@ export class GameView {
     for (const p of s.players) {
       if (p.id === this.room.id) continue;
       const pos = this.room.positions.get(p.id);
-      if (!pos || now - pos.at > 15_000 || !pos.area) continue;
+      if (!pos || now - pos.at > 15_000) continue;
+      const area = pos.area || ROOM_AREA[pos.room];
+      if (!area) continue;
       const old = this.ship.actors.find((a) => a.peer && a.key === p.id);
-      const a: Actor = old ?? { key: p.id, who: CHAR_WALKER[p.char], area: pos.area, x: pos.x, y: pos.y, face: pos.face, moving: pos.moving, name: p.name, color: CHARACTERS[p.char].color, peer: true, seed: p.id.length };
-      if (a.area !== pos.area) { a.area = pos.area; a.x = pos.x; a.y = pos.y; }
+      const a: Actor = old ?? { key: p.id, who: CHAR_WALKER[p.char], area, x: pos.x, y: pos.y, face: pos.face, moving: pos.moving, name: p.name, color: CHARACTERS[p.char].color, peer: true, seed: p.id.length };
+      if (a.area !== area) { a.area = area; a.x = pos.x; a.y = pos.y; }
       a.x += (pos.x - a.x) * 0.5; a.y += (pos.y - a.y) * 0.5;
       a.face = pos.face; a.moving = pos.moving;
       peers.push(a);
@@ -600,9 +602,11 @@ export class GameView {
         else if (priv?.offersIn.includes(o.id)) box.append(btn('ACCEPT', 'accept'), btn('DECLINE', 'decline'));
         else if (priv?.offersOut.includes(o.id)) box.append(el('span', 'dim small', 'offer sent…'));
         else box.append(btn('ALLY?', 'offer'));
-        const wh = el('button', 'mini', 'WHISPER');
-        wh.onclick = () => { this.closeJournal(); this.openChat(o.id); };
-        box.append(wh);
+        if (!o.id.startsWith('bot-')) {
+          const wh = el('button', 'mini', 'WHISPER');
+          wh.onclick = () => { this.closeJournal(); this.openChat(o.id); };
+          box.append(wh);
+        }
         row.append(box);
       } else row.append(el('span', ''));
       dels.appendChild(row);
@@ -742,7 +746,7 @@ export class GameView {
       const o = s.players.find((x) => x.id === a.key);
       if (!o) return;
       const opts = [
-        { id: 'whisper', label: `Whisper to ${o.name}.` },
+        ...(o.id.startsWith('bot-') ? [] : [{ id: 'whisper', label: `Whisper to ${o.name}.` }]),
         ...(priv?.offersIn.includes(o.id) ? [{ id: 'accept', label: 'Accept their secret alliance.' }] : priv?.allies.includes(o.id) || priv?.offersOut.includes(o.id) ? [] : [{ id: 'offer', label: 'Propose a secret alliance.' }]),
         ...(this.me === 'nix' && p.stoleEra !== era(s) ? [{ id: 'steal', label: '✂ Pick their pocket.' }] : []),
         { id: 'bye', label: 'Never mind.' },
