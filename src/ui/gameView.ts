@@ -53,11 +53,16 @@ export class GameView {
     hud.menuBtn.onclick = () => { if (confirm('Leave this game? You can rejoin from the title screen while it is running.')) this.exit(false); };
     hud.onPlayer = (id) => this.playerCard(id);
     this.off.push(room.on(() => this.sync()));
+    // Notices already shown survive reloads and new tabs, so nothing replays on rejoin.
     const key = `elysium.nseq.${room.code}.${room.id}`;
-    const stored = Number(sessionStorage.getItem(key) ?? NaN);
+    let stored = NaN;
+    try { stored = Number(localStorage.getItem(key) ?? NaN); } catch { /* */ }
     const s0 = room.state;
-    this.noticeSeq = Number.isFinite(stored) ? stored : s0 && !(s0.phase.kind === 'intro' || (s0.phase.kind === 'explore' && s0.phase.era === 1)) ? Math.max(0, ...(room.priv?.notices ?? []).map((n) => n.seq)) : 0;
-    this.saveSeq = () => { try { sessionStorage.setItem(key, String(this.noticeSeq)); } catch { /* */ } };
+    const fresh = !s0 || s0.phase.kind === 'intro' || (s0.phase.kind === 'explore' && s0.phase.era === 1);
+    this.noticeSeq = Number.isFinite(stored) ? stored : 0;
+    // Rejoining mid-game with no record: the first private view we receive counts as already seen.
+    this.baseline = !Number.isFinite(stored) && !fresh;
+    this.saveSeq = () => { try { localStorage.setItem(key, String(this.noticeSeq)); } catch { /* */ } };
     const kd = (e: KeyboardEvent) => this.keyDown(e), ku = (e: KeyboardEvent) => this.keys.delete(e.code);
     window.addEventListener('keydown', kd); window.addEventListener('keyup', ku);
     const pm = (e: PointerEvent) => this.pointerMove(e), pc = (e: MouseEvent) => this.click(e);
@@ -69,6 +74,7 @@ export class GameView {
   }
 
   private saveSeq: () => void;
+  private baseline = false;
   private get s(): GameState | null { return this.room.state; }
   private get meP(): Player | undefined { return this.s?.players.find((p) => p.id === this.room.id); }
   private get me(): CharId | null { return this.room.myChar; }
@@ -146,14 +152,21 @@ export class GameView {
   }
 
   private handleNotices() {
-    const list = this.room.priv?.notices ?? [];
+    if (!this.room.priv) return;
+    const list = this.room.priv.notices;
+    if (this.baseline) {
+      this.baseline = false;
+      this.noticeSeq = Math.max(this.noticeSeq, 0, ...list.map((n) => n.seq));
+      this.saveSeq();
+      return;
+    }
     const fresh = list.filter((n) => n.seq > this.noticeSeq);
     if (!fresh.length) return;
     this.noticeSeq = Math.max(...fresh.map((n) => n.seq));
     this.saveSeq();
     for (const n of fresh) {
       if (n.act && this.pending.has(n.act)) { const r = this.pending.get(n.act)!; this.pending.delete(n.act); r(n); continue; }
-      if (n.act === 'gift-reveal') { this.reveals.push(n); void this.runReveals(); continue; }
+      if (n.act === 'gift-reveal' && this.s?.phase.kind === 'explore') { this.reveals.push(n); void this.runReveals(); continue; }
       this.toast(n);
     }
   }
@@ -706,6 +719,7 @@ export class GameView {
     const def = councilFor({ ...s, branch: e === 2 ? s.branch : null } as GameState, e);
     audio.setMood('tension');
     if (this.cinema.current !== 'ship-interior') { this.cinema.current = 'ship-interior'; await this.stage.show(this.ship, 'black', 0.8); }
+    this.hud.note('<b>Every vote is in.</b> <span class="dim">The Council\'s choice is revealed.</span>');
     const panel = el('div', 'panel reveal no-advance');
     panel.append(el('div', 'banner', `THE COUNCIL HAS VOTED · ${def.year}`));
     this.layer.appendChild(panel);

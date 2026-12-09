@@ -49,6 +49,7 @@ async function agent(p, name, opts) {
     seen.add(ph);
     if (first) say(name, '→', ph, `pp=${st.s.players.find((x) => x.id === st.id).pp}`, `players=${st.s.players.length}`);
     const ready = st.s.ready.includes(st.id);
+    if (await p.$('.gift-reveal:not(.out)')) await p.click('.gift-reveal').catch(() => {});
     switch (st.s.phase.kind) {
       case 'intro': case 'verdict':
         await p.mouse.click(640, 90).catch(() => {});

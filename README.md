@@ -13,6 +13,17 @@
 - About **5 minutes**. **No timers**: the group moves on together when everyone is ready.
 - Every pixel and sound is generated in code.
 
+![Title](docs/screenshots/title.png)
+![Choose a delegate](docs/screenshots/characters.png)
+![Exploring the ship](docs/screenshots/explore.png)
+![Three players in the Council Hall](docs/screenshots/multiplayer.png)
+![The Council votes, with chat](docs/screenshots/council.png)
+![The reveal](docs/screenshots/verdict.png)
+![2250: the ship has changed](docs/screenshots/era2.png)
+![2550: the final decision](docs/screenshots/final.png)
+![A personal ending](docs/screenshots/ending.png)
+![Everyone's fates](docs/screenshots/fates.png)
+
 ---
 
 ## How a game works
