@@ -121,21 +121,36 @@ export class App {
     this.lobby(room);
   }
 
-  private cards(onPick: (c: CharId) => void, owner: (c: CharId) => string | null, mine: CharId | null) {
+  /**
+   * The five delegate cards. Built once per lobby and updated in place, so
+   * they never re-animate or shift when someone joins, picks or leaves. Only
+   * the name and portrait are shown: what each delegate can do is found aboard.
+   */
+  private cards(onPick: (c: CharId) => void) {
     const wrap = el('div', 'cards no-advance');
+    const parts = new Map<CharId, { card: HTMLElement; by: HTMLElement }>();
     for (const c of CHAR_IDS) {
       const d = CHARACTERS[c];
-      const by = owner(c);
-      const card = el('button', `card${mine === c ? ' mine' : ''}${by ? ' taken' : ''}`);
+      const card = el('button', 'card');
       card.style.setProperty('--fc', d.color);
       const frame = el('div', 'card-frame');
       frame.appendChild(canvasCopy(portraitOf(c, {}, 96), 'card-portrait'));
-      card.append(frame, el('div', 'card-name', d.name), el('div', 'card-species', escape(d.title)), el('div', 'card-pitch', escape(d.personality)),
-        el('div', 'card-by', by ? `Taken · ${escape(by)}` : mine === c ? '✓ You' : 'Choose'));
-      card.onclick = () => { if (!by) { audio.sfx('select'); onPick(c); } };
+      const by = el('div', 'card-by', 'Choose');
+      card.append(frame, el('div', 'card-name', d.name), by);
+      card.onclick = () => { if (!card.classList.contains('taken')) { audio.sfx('select'); onPick(c); } };
       wrap.appendChild(card);
+      parts.set(c, { card, by });
     }
-    return wrap;
+    const update = (owner: (c: CharId) => string | null, mine: CharId | null) => {
+      for (const [c, { card, by }] of parts) {
+        const who = owner(c);
+        card.classList.toggle('mine', mine === c);
+        card.classList.toggle('taken', !!who);
+        const label = who ? `Taken · ${who}` : mine === c ? '✓ You' : 'Choose';
+        if (by.textContent !== label) by.textContent = label;
+      }
+    };
+    return { wrap, update };
   }
 
   private lobby(room: Room) {
@@ -143,20 +158,27 @@ export class App {
     let started = false;
     const off = room.on(() => render());
     const leave = () => { off(); room.leave(); this.menu(); };
+    // the screen is built once; renders only update it
+    const ui = {
+      head: el('div', 'select-head', `<div class="select-title">Choose your delegate</div><div class="select-sub">Each has a hidden gift. It wakes once you are aboard.</div>`),
+      cards: this.cards((c) => room.pick(c)),
+      bar: el('div', 'lobby-bar no-advance'),
+      shown: false,
+    };
+    const status = (html: string) => { ui.shown = false; this.status(html); };
     const render = () => {
       if (started) return;
       const l = room.lobby;
       if (l.started && room.state) {
         if (room.seated) { started = true; off(); this.play(room); return; }
-        this.status('<b>This game has already started.</b><br><span class="dim">Only the delegates who started it can rejoin. Ask the host to open a new room.</span>');
+        status('<b>This game has already started.</b><br><span class="dim">Only the delegates who started it can rejoin. Ask the host to open a new room.</span>');
         this.hud.setKnob('BACK'); this.hud.onKnob = leave;
         return;
       }
-      if (!room.isHost && !l.host) { this.status(`<b>Looking for room ${room.code}…</b><br><span class="dim">Make sure the host has created it and the code is right.</span>`); return; }
-      if (!room.isHost && !room.me && l.players.length >= MAX_PLAYERS) { this.status(`<b>Room ${room.code} is full.</b> <span class="dim">Five delegates is the limit.</span>`); return; }
+      if (!room.isHost && !l.host) { status(`<b>Looking for room ${room.code}…</b><br><span class="dim">Make sure the host has created it and the code is right.</span>`); return; }
+      if (!room.isHost && !room.me && l.players.length >= MAX_PLAYERS) { status(`<b>Room ${room.code} is full.</b> <span class="dim">Five delegates is the limit.</span>`); return; }
       const owner = (c: CharId) => { const p = l.players.find((x) => x.char === c); return p && p.id !== room.id ? p.name : null; };
-      const head = el('div', 'select-head', `<div class="select-title">Choose your delegate</div><div class="select-sub">Each has a hidden gift. It wakes once you are aboard.</div>`);
-      const bar = el('div', 'lobby-bar no-advance');
+      const bar = ui.bar;
       if (solo) {
         bar.innerHTML = `<span class="dim">${room.myChar ? `You are <b style="color:${CHARACTERS[room.myChar].color}">${CHARACTERS[room.myChar].name}</b>. The other four delegates are played by the ship's AI.` : 'Pick a delegate above. The other four are played by the ship\'s AI.'}</span>`;
       } else {
@@ -170,8 +192,12 @@ export class App {
           <div class="lobby-hint dim">${room.isHost ? `${picked} of ${l.players.length} ready. Press <b>Start</b> when everyone has chosen.` : 'Waiting for the host to start…'}</div>`;
         bar.querySelector('.copy')?.addEventListener('click', (e) => { void navigator.clipboard?.writeText(invite); audio.sfx('confirm'); (e.target as HTMLElement).textContent = 'Copied ✓'; });
       }
-      this.hud.clearConsole();
-      this.stage.overlay.replaceChildren(head, this.cards((c) => room.pick(c), owner, room.myChar), bar);
+      if (!ui.shown) {
+        this.hud.clearConsole();
+        this.stage.overlay.replaceChildren(ui.head, ui.cards.wrap, bar);
+        ui.shown = true;
+      }
+      ui.cards.update(owner, room.myChar);
       if (room.isHost) {
         const canStart = !!room.myChar && l.players.every((p) => p.char);
         this.hud.setKnob(canStart ? 'START' : 'BACK', canStart);

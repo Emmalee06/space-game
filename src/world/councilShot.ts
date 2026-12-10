@@ -2,6 +2,7 @@ import { W, H, type Ctx } from '../engine/paint';
 import { ditherPattern, type Scene } from '../engine/stage';
 import { ALIAS } from '../art/ink/people';
 import { data, drawWalker, image, type WalkerId } from './assets';
+import { alertEdge } from './signs';
 
 /**
  * The Council in session, in the chamber's own pixel art (art/chamber.py):
@@ -104,8 +105,9 @@ export class CouncilShot implements Scene {
   }
 
   private camera(t: number): number {
-    const span = (this.art?.def.w ?? W + 40) - W;
-    return span / 2 + Math.sin(t * 0.15) * (span / 2 - 4);
+    // held still: the chamber is a stage, not a camera move
+    void t;
+    return ((this.art?.def.w ?? W + 40) - W) / 2;
   }
 
   private sky(g: Ctx, t: number, cam: number) {
@@ -232,8 +234,7 @@ export class CouncilShot implements Scene {
       const rise = Math.min(1, since * 4);           // steps into frame
       const S = 3;
       const bob = f.talking ? Math.round(Math.abs(Math.sin(t * 7)) * 1) : 0;
-      const shake = f.mood === 'alarm' && since < 0.5 ? Math.round(Math.sin(t * 60) * 2) : 0;
-      const x = W / 2 + shake;
+      const x = W / 2;
       const footY = H + 34 + Math.round((1 - rise) * 30) - bob;
       g.save();
       g.translate(x, footY); g.scale(S, S);
@@ -243,7 +244,7 @@ export class CouncilShot implements Scene {
     }
     g.drawImage(a.fore, -40 - Math.round((cam - 20) * 1.25), 0);
     g.fillStyle = '#05061a'; g.fillRect(0, 0, W, 10); g.fillRect(0, H - 10, W, 10);
-    if (this.alert && Math.sin(t * 5) > 0) { g.fillStyle = ditherPattern(g, 2, '#842070'); g.fillRect(0, 0, W, H); }
+    if (this.alert) alertEdge(g, t, W, H);
   }
 
   draw(g: Ctx, t: number) {
@@ -257,6 +258,6 @@ export class CouncilShot implements Scene {
     g.drawImage(a.fore, -40 - Math.round((cam - 20) * 1.25), 0);
     // letterbox bars: this is a scene, not a walkabout
     g.fillStyle = '#05061a'; g.fillRect(0, 0, W, 10); g.fillRect(0, H - 10, W, 10);
-    if (this.alert && Math.sin(t * 5) > 0) { g.fillStyle = ditherPattern(g, 2, '#842070'); g.fillRect(0, 0, W, H); }
+    if (this.alert) alertEdge(g, t, W, H);
   }
 }

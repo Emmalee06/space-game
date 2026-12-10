@@ -63,7 +63,7 @@ const END_SCENE: Record<string, [SceneId, string]> = {
  * presentation is cancelled and the next one starts.
  *
  *   intro     2240: the visitors arrive (then, the first time, how to play).
- *   explore   two minutes to walk the ship, talk to the crew and earn
+ *   explore   2:30 (then 2:00) to walk the ship, talk to the crew and earn
  *             Influence Points; take your seat early and wait in the chamber.
  *   council   the chamber in session: say what you want, stake Influence.
  *   verdict   the votes, the tally, what it did; then time jumps.
@@ -85,7 +85,6 @@ export class GameView {
   private bubbles = new Bubbles();
   private prompt = el('div', 'prompt hidden');
   private meCard = el('div', 'mecard no-advance hidden');
-  private goalEl = el('div', 'goal hidden');
   private countdown = new Countdown();
   private toasts = el('div', 'toasts');
   private map = new ShipMap();
@@ -96,7 +95,6 @@ export class GameView {
   private modals = 0;
   private busy = false;
   private switching = false;
-  private goalHtml = '';
   private offs: (() => void)[] = [];
   private timers: number[] = [];
   private lastPos = '';
@@ -144,7 +142,7 @@ export class GameView {
     });
     this.left.append(this.chat.panel, this.chat.feed, this.map.root);
     this.meCard.addEventListener('click', () => this.toggleJournal());
-    this.stage.overlay.replaceChildren(this.layer, this.tags, this.bubbles.root, this.prompt, this.meCard, this.goalEl, this.countdown.root, this.toasts, this.left);
+    this.stage.overlay.replaceChildren(this.layer, this.tags, this.bubbles.root, this.prompt, this.meCard, this.countdown.root, this.toasts, this.left);
     this.hud.menuBtn.onclick = () => this.exit(false);
     this.helpBefore = this.hud.helpBtn.onclick;
     this.hud.helpBtn.onclick = () => void this.withModal(() => onboarding(this.stage.hud));
@@ -260,6 +258,7 @@ export class GameView {
     this.tags.replaceChildren();
     this.bubbles.set([]);
     this.renderMe();
+    this.updateMap();
     await this.stage.show(sc, trans, trans === 'black' ? 1.0 : 0.6);
   }
 
@@ -283,6 +282,7 @@ export class GameView {
       this.current = 'ship';
       this.relock();
       this.renderMe();
+      this.updateMap();
       await this.stage.show(this.ship, trans, trans === 'black' ? 0.9 : 0.6);
     }
     if (this.s?.phase.kind !== 'explore' || this.current !== 'ship') return;
@@ -431,7 +431,7 @@ export class GameView {
       peers.push(a);
     }
     this.ship.actors = [...this.ship.actors.filter((a) => !a.peer), ...peers];
-    // the clock: two minutes aboard, then the Council
+    // the clock: two and a half minutes aboard the first time, two the second, then the Council
     const ph = s.phase;
     if (ph.kind === 'explore' && (this.current === 'ship' || this.current === 'shot')) {
       this.countdown.show(s.deadline != null ? s.deadline - this.room.hostNow() : null,
@@ -443,6 +443,10 @@ export class GameView {
   private updateMap() {
     const onShip = this.current === 'ship' && this.s?.phase.kind === 'explore';
     this.map.root.classList.toggle('hidden', !onShip);
+    // off the ship the chat sits top left, clear of the box at the bottom
+    this.left.classList.toggle('up', !onShip);
+    // in the chamber every word is a bubble over its speaker's seat: no second copy
+    this.left.classList.toggle('chamber', this.current === 'shot');
     if (!onShip) return;
     const locked = new Set<string>();
     if (!this.meP?.flags.includes('crawl')) locked.add('quarters');
@@ -546,9 +550,6 @@ export class GameView {
     const k = s?.phase.kind;
     const show = !!s && !!p && k !== 'lobby' && k !== 'intro' && k !== 'ending' && this.current !== '' && this.current !== 'galaxy';
     this.meCard.classList.toggle('hidden', !show);
-    const goal = show && k === 'explore' && this.current === 'ship';
-    this.goalEl.classList.toggle('hidden', !goal);
-    if (goal && this.goalEl.dataset.h !== this.goalHtml) { this.goalEl.dataset.h = this.goalHtml; this.goalEl.innerHTML = this.goalHtml; }
     if (!show || !p) return;
     const d = CHARACTERS[p.char];
     if (!this.meCard.firstChild) {
@@ -632,7 +633,7 @@ export class GameView {
     const pp = n.pp ? `<b class="${n.pp > 0 ? 'ok' : 'red'}">${n.pp > 0 ? '+' : ''}${n.pp} IP</b> ` : '';
     this.toast(`${pp}<b>${esc(n.text)}</b>${n.lines?.length ? ` <span class="dim">${esc(n.lines.join(' '))}</span>` : ''}`, n.kind === 'penalty' ? 'bad' : n.kind === 'alliance' ? 'ally' : '');
     audio.sfx(n.kind === 'penalty' ? 'glitch' : n.kind === 'alliance' ? 'radio' : n.kind === 'reward' || n.kind === 'ability' ? 'reveal' : 'blip');
-    if (n.kind === 'penalty' && (n.pp ?? 0) < 0) this.stage.shake = 0.6;
+    if (n.kind === 'penalty' && (n.pp ?? 0) < 0 && this.current !== 'shot') this.stage.shake = 0.6;
   }
 
   /** The hidden gift wakes, the first time you walk the ship. */
@@ -777,7 +778,7 @@ export class GameView {
     if (t.spot.id === 'seat') return this.takeSeat();
     if (t.spot.id === 'notices') return this.modal(async (tok) => {
       const feed = s.feed.slice(-3).reverse();
-      for (const f of feed.length ? feed : [{ text: 'NOTICE: The Council convenes two minutes after the delegates wake, or sooner if every delegate is seated. Do not be late. — ELY' }]) await this.hud.caption(f.text, tok);
+      for (const f of feed.length ? feed : [{ text: 'NOTICE: The Council convenes when the clock runs out, or sooner if every delegate is seated. Do not be late. — ELY' }]) await this.hud.caption(f.text, tok);
     });
     const h = (t.spot as { hot?: Hotspot }).hot;
     if (h) return this.modal((tok) => this.trigger(h, tok, t.label));
@@ -928,7 +929,7 @@ export class GameView {
     draw();
   }
 
-  /** Aboard: two minutes to walk, talk and earn Influence; then the Council. */
+  /** Aboard: a few minutes to walk, talk and earn Influence; then the Council. */
   private async explore(e: 1 | 2, tok: Token) {
     const s = this.s!;
     const p = this.meP!;
@@ -941,8 +942,6 @@ export class GameView {
     }
     this.lastRoom = AREA_ROOM[this.ship.area];
     this.room.send({ type: 'room', room: this.lastRoom as Player['room'] });
-    const def = councilFor(s, e);
-    this.goalHtml = `<div class="goal-k">${def.year} · ${esc(def.title)}</div><div class="goal-q">${esc(def.question)}</div><div class="goal-h">${e === 1 ? 'Explore the ship, help its crew, earn Influence.' : 'The ship has changed. So has its crew.'}</div>`;
     this.busy = false;
     if (this.seated) await this.toChamber('black');
     else await this.toShip('black');
@@ -1012,6 +1011,7 @@ export class GameView {
       onLean: (o) => this.room.send({ type: 'lean', option: o }),
       onCast: (o, pts) => { this.room.send({ type: 'vote', option: o, points: pts }); this.stage.flash = 0.3; },
       onVision: (t) => void this.vision(t, tok),
+      onChat: (t) => this.room.say(t, null),
     });
     this.layer.replaceChildren(panel.root);
     this.councilRefresh = () => {
@@ -1129,6 +1129,7 @@ export class GameView {
       waiting: () => { const w = waitingOn(this.s!).filter((p) => p.id !== this.room.id); return w.length ? `Waiting for ${w.map((p) => esc(p.name)).join(', ')}.` : 'Everyone has decided.'; },
       onCast: (o) => { this.room.send({ type: 'final', choice: o }); this.stage.flash = 0.3; },
       onVision: (t) => void this.vision(t, tok),
+      onChat: (t) => this.room.say(t, null),
     });
     this.layer.replaceChildren(panel.root);
     this.councilRefresh = () => { if (this.s?.phase.kind === 'final') panel.render(); };

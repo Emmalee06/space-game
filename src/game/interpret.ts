@@ -94,7 +94,6 @@ export function interpret(text: string, options: Choice[], key: string): Reading
   const raw = normalize(text);
   const words = raw ? raw.split(' ') : [];
   const stake = readStake(words);
-  const names = options.map((o) => o.label.toLowerCase()).join(' or ');
   const ask = (why: string): Reading => ({ option: null, sure: false, clarify: why, stake });
   if (!words.length) return ask('Type what you want the Council to do.');
 
@@ -138,11 +137,11 @@ export function interpret(text: string, options: Choice[], key: string): Reading
   const best = ranked[0], second = ranked[1];
   const top = score[best.id], next = second ? score[second.id] : 0;
   if (top <= 0) {
-    if (/\b(idk|dunno|not sure|unsure|don t know|do not know|maybe|whatever|either|both|neither)\b/.test(raw)) return ask(`The Council needs one answer: ${names}?`);
-    return ask(`I couldn't tell which you mean. Try something like "${options[0].label.toLowerCase()}".`);
+    if (/\b(idk|dunno|not sure|unsure|don t know|do not know|maybe|whatever|either|both|neither)\b/.test(raw)) return ask('The Council needs one clear answer. What should happen?');
+    return ask('I couldn\'t tell what you want to happen. Say it another way.');
   }
-  if (/\b(or|either|both|neither)\b/.test(raw) && next > 0) return ask(`Sounds like you're torn. Which one: ${names}?`);
-  if (top - next < 0.6) return ask(`That could go either way. Which one: ${best.label.toLowerCase()} or ${second.label.toLowerCase()}?`);
+  if (/\b(or|either|both|neither)\b/.test(raw) && next > 0) return ask('Sounds like you\'re torn. Pick one side and say it plainly.');
+  if (top - next < 0.6) return ask('That could go either way. Say it more plainly.');
   const sure = next === 0 && !negated && !/\?\s*$/.test(text.trim());
   return { option: best.id, sure, clarify: null, stake };
 }

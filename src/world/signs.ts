@@ -1,3 +1,4 @@
+import { ditherPattern } from '../engine/stage';
 import type { Ctx } from '../engine/paint';
 
 /**
@@ -63,18 +64,44 @@ export function drawSign(g: Ctx, sx: number, y: number, sign: Sign, t: number) {
 
 /** A brief four-pointed glimmer. `k` 0..1 is how far through the twinkle it is. */
 export function drawGlint(g: Ctx, x: number, y: number, k: number) {
-  const s = Math.sin(k * Math.PI);
-  if (s <= 0.05) return;
-  const arm = Math.round(1 + s * 3);
   g.globalCompositeOperation = 'lighter';
-  g.globalAlpha = 0.35 + s * 0.5;
-  g.fillStyle = '#b9a8ff';
+  // between flashes a single pixel keeps winking, so the spot can always be found
+  if (k >= 1) {
+    const w = Math.sin(k * 5.3);
+    if (w > 0.2) { g.globalAlpha = 0.35 + w * 0.4; g.fillStyle = '#fff3c8'; g.fillRect(x, y, 1, 1); }
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    return;
+  }
+  const s = Math.sin(k * Math.PI);
+  const arm = Math.round(1 + s * 5);
+  // a soft square of light behind the star
+  g.globalAlpha = 0.12 + s * 0.18; g.fillStyle = '#ffd98a';
+  g.fillRect(x - 3, y - 3, 7, 7);
+  // the four-point star: long arms, a short diagonal cross at its brightest
+  g.globalAlpha = 0.45 + s * 0.55; g.fillStyle = '#ffe6a8';
   g.fillRect(x - arm, y, arm * 2 + 1, 1);
   g.fillRect(x, y - arm, 1, arm * 2 + 1);
-  g.globalAlpha = 0.6 + s * 0.4;
-  g.fillStyle = '#ffffff';
+  if (s > 0.5) { g.fillStyle = '#cdb8ff'; for (const d of [-2, 2]) { g.fillRect(x + d, y + d, 1, 1); g.fillRect(x + d, y - d, 1, 1); } }
+  g.globalAlpha = 1; g.fillStyle = '#ffffff';
   g.fillRect(x, y, 1, 1);
-  if (s > 0.6) { g.globalAlpha = 0.3; g.fillRect(x - 1, y - 1, 3, 3); }
+  if (s > 0.6) g.fillRect(x - 1, y - 1, 3, 3);
+  // a smaller star trails it
+  const k2 = k - 0.35;
+  if (k2 > 0 && k2 < 0.65) { const s2 = Math.sin((k2 / 0.65) * Math.PI); g.globalAlpha = 0.5 + s2 * 0.5; g.fillStyle = '#fff3c8'; const a2 = Math.round(s2 * 2); g.fillRect(x + 5 - a2, y - 4, a2 * 2 + 1, 1); g.fillRect(x + 5, y - 4 - a2, 1, a2 * 2 + 1); }
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
+}
+
+/**
+ * Something is wrong aboard: a slow warning glow gathered at the edges of the
+ * frame (never over the middle, never a flash).
+ */
+export function alertEdge(g: Ctx, t: number, w: number, h: number, color = '#842070') {
+  const k = 0.5 + 0.5 * Math.sin(t * 1.6);
+  const bands: [number, number][] = [[0, 3 + Math.round(k * 2)], [4, 2 + Math.round(k * 2)], [8, 1 + Math.round(k)]];
+  for (const [d, lvl] of bands) {
+    g.fillStyle = ditherPattern(g, lvl, color);
+    g.fillRect(d, d, w - d * 2, 4); g.fillRect(d, h - d - 4, w - d * 2, 4);
+    g.fillRect(d, d + 4, 4, h - d * 2 - 8); g.fillRect(w - d - 4, d + 4, 4, h - d * 2 - 8);
+  }
 }

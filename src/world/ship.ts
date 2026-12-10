@@ -1,7 +1,7 @@
 import { W, H, type Ctx } from '../engine/paint';
 import { ditherPattern, type Scene } from '../engine/stage';
 import { drawWalker, roomArt, type RoomArt, type WalkerId } from './assets';
-import { drawGlint, drawSign, type Sign } from './signs';
+import { alertEdge, drawGlint, drawSign, type Sign } from './signs';
 import LAYOUT from './layout.json';
 
 /**
@@ -300,15 +300,15 @@ export class ShipScene implements Scene {
     g.globalCompositeOperation = 'source-over';
     g.drawImage(art.img.fore, -Math.round(cam * 1.25), 0);
     // mood
-    if (this.mood === 'alert') { g.fillStyle = ditherPattern(g, 2 + Math.round((Math.sin(t * 4) + 1) * 1.5), '#842070'); g.fillRect(0, 0, W, H); }
+    if (this.mood === 'alert') alertEdge(g, t, W, H);
     if (this.mood === 'dark') { g.fillStyle = ditherPattern(g, 6, '#020310'); g.fillRect(0, 0, W, H); }
     // something worth a closer look glimmers, briefly, every few seconds
     for (const sp of this.spotsOf ? this.spotsOf(this.area) : []) {
       if (!sp.glint) continue;
       const h = [...sp.id].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
-      const period = 5.5 + (h % 30) / 10;
-      const k = ((t + (h % 97) / 13) % period) / 0.9;
-      if (k < 1) drawGlint(g, Math.round(sp.x - cam + ((h >> 3) % 11) - 5), sp.low ? 196 + ((h >> 5) % 6) : 132 + ((h >> 5) % 40), k);
+      const period = 2.4 + (h % 12) / 10;
+      const k = ((t + (h % 97) / 13) % period) / 1.1;
+      drawGlint(g, Math.round(sp.x - cam + ((h >> 3) % 11) - 5), sp.low ? 196 + ((h >> 5) % 6) : 132 + ((h >> 5) % 40), k);
     }
     // the room fade
     if (this.fade > 0) {

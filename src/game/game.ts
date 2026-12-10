@@ -2,7 +2,7 @@ import { CHARACTERS } from './characters';
 import { CHAT, isConstructive, moderate, similarity } from './chat';
 import { ABSENT, CHAR_EPILOGUE, LEGACY_LINES, OUTCOMES, PERSONAL, PUSHES, councilFor, finalFor, type EndingText } from './story';
 import type { CharId, CouncilRecord, GameState, Notice, Player, PrivateView, RoomId, Second, Vote } from './types';
-import { EXPLORE_MS, RING, START_PP } from './types';
+import { EXPLORE_MS, FIRST_EXPLORE_MS, RING, START_PP } from './types';
 import { INTERACTIONS, interactionProblem } from './world';
 import { clamp, rand } from './util';
 
@@ -339,7 +339,7 @@ export function advance(s: GameState, now?: number): boolean {
 function enterExplore(s: GameState, e: 1 | 2, now?: number) {
   s.phase = { kind: 'explore', era: e };
   s.ready = [];
-  s.deadline = now != null ? now + EXPLORE_MS : null;
+  s.deadline = now != null ? now + (e === 1 ? FIRST_EXPLORE_MS : EXPLORE_MS) : null;
   for (const p of s.players) {
     p.room = 'hall';
     p.chat.rewards = 0;

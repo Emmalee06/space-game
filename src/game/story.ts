@@ -155,7 +155,7 @@ export const FINALS: Record<Second, FinalDef> = {
       { scene: 'cityA', act: 'city:attack', text: 'Then: a human extremist group bombs the Sela diplomatic centre. Forty-one dead.' },
       { scene: 'cityA', text: 'The Sela government demands justice. Your answer is your own.' },
     ],
-    question: 'Punish the attackers, or protect the fragile peace?',
+    question: 'The Sela demand justice for the attack. What do you do?',
     options: [
       { id: 'punish', label: 'PUNISH THE ATTACKERS', blurb: 'Public trials. Justice, whatever it costs.' },
       { id: 'protect', label: 'PROTECT THE FRAGILE PEACE', blurb: 'Quiet pardons. Keep the cities calm.' },
@@ -190,7 +190,7 @@ export const FINALS: Record<Second, FinalDef> = {
       { scene: 'raceB:alliance', act: 'race:bases', text: 'But one powerful faction has been claiming unprotected planets in secret, and building military bases on them.' },
       { scene: 'raceB:alliance', text: 'The others fear one civilization will dominate space again.' },
     ],
-    question: 'Unite against the expanding faction, or allow its expansion?',
+    question: 'One faction is taking the unguarded worlds. What do you do?',
     options: [
       { id: 'unite', label: 'UNITE AGAINST THE EXPANDING FACTION', blurb: 'Stand together before it is too late.' },
       { id: 'allow', label: 'ALLOW ITS EXPANSION', blurb: 'Avoid a war. Maybe it will stop on its own.' },
@@ -207,7 +207,7 @@ export const FINALS: Record<Second, FinalDef> = {
       { scene: 'raceB:dominion', act: 'race:coalition', text: 'A coalition of weaker factions has been preparing to overthrow the Dominion. The empire has discovered the plan.' },
       { scene: 'raceB:dominion', text: 'The fleets are moving. Conflict is hours away.' },
     ],
-    question: 'Negotiate with the rebellion, or destroy it?',
+    question: 'The smaller civilizations have risen up. What do you do?',
     options: [
       { id: 'negotiate', label: 'NEGOTIATE WITH THE REBELLION', blurb: 'Open a channel. Offer terms.' },
       { id: 'destroy', label: 'DESTROY THE REBELLION', blurb: 'Strike first. End it tonight.' },

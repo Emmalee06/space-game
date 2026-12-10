@@ -7,7 +7,7 @@ import { el } from './dom';
  * those are found, not told. Shown once (and again from HOW TO PLAY).
  */
 
-const SEEN = 'elysium.onboarded.v1';
+const SEEN = 'elysium.onboarded.v2';
 
 interface Card { icon: string; title: string; body: string; keys: string }
 
@@ -19,18 +19,18 @@ const CARDS: Card[] = [
   },
   {
     icon: 'spark', title: 'Explore, earn Influence',
-    body: 'Help the ship\'s strange crew and look closely: hidden things <b>glimmer</b> now and then. Every discovery earns <b>Influence Points (IP)</b>, your weight in the Council. The <b>map</b> (bottom left) shows where you\'ve been, and signs point the way to the Council Chamber.',
+    body: 'Help the ship\'s strange crew and look for things that <b>sparkle</b>. Discoveries earn <b>Influence Points (IP)</b>. The <b>map</b> in the bottom left shows the ship.',
     keys: '<kbd>Tab</kbd> <span>journal</span>',
   },
   {
     icon: 'talk', title: 'Talk to the others',
-    body: 'Press <b>T</b> or <b>Enter</b> to chat with everyone aboard, <b>Esc</b> to close. New messages fade after a few seconds; open the chat to scroll back through them. Your <b>journal</b> keeps your items, discoveries and the other delegates.',
+    body: 'Press <b>T</b> or <b>Enter</b> to chat with everyone aboard, and <b>Esc</b> to close the chat. Your <b>journal</b> keeps your items, your discoveries and the other delegates.',
     keys: '<kbd>T</kbd> <span>or</span> <kbd>Enter</kbd> <span>chat</span>',
   },
   {
     icon: 'council', title: 'The Council',
-    body: 'You have <b>two minutes</b> to explore, then the Council convenes wherever you are (or take your seat early and wait). <b>Type your decision</b> in your own words, like "let them in" or "reject them", and stake Influence. Most points wins. Only the Council box counts as a vote: chat never does.',
-    keys: '<span>the clock is at the top of the screen</span>',
+    body: 'When the clock runs out, the Council meets wherever you are. You can also take your seat early and wait. Talk it over in <b>World Chat</b>, then <b>type your decision</b> in the <b>Final Decision</b> box. Most points win.',
+    keys: '',
   },
 ];
 
@@ -64,7 +64,7 @@ export function onboarding(parent: HTMLElement): Promise<void> {
         <div class="ob-step">${i + 1} / ${CARDS.length}</div>
         <div class="ob-title">${c.title}</div>
         <div class="ob-body">${c.body}</div>
-        <div class="ob-keys">${c.keys}</div>
+        ${c.keys ? `<div class="ob-keys">${c.keys}</div>` : ''}
         <div class="ob-nav">
           <button class="ob-skip">Skip</button>
           <span class="ob-dots">${CARDS.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</span>

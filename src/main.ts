@@ -1,4 +1,6 @@
-import '@fontsource-variable/nunito';
+import '@fontsource/pixelify-sans/400.css';
+import '@fontsource/pixelify-sans/500.css';
+import '@fontsource/pixelify-sans/700.css';
 import './styles.css';
 import { Stage } from './engine/stage';
 import { App } from './ui/app';

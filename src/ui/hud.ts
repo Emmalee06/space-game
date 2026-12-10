@@ -6,6 +6,7 @@ import type { Speaker } from '../game/types';
 
 export interface Line { who: Speaker; text: string }
 import { Token, canvasCopy, el, sleep, typewrite, waitInput } from './dom';
+import { pages } from './pages';
 
 const VOICE: Record<string, { pitch: number; speed: number }> = {
   kite: { pitch: 1.6, speed: 24 }, oru: { pitch: 0.55, speed: 36 }, halloran: { pitch: 0.8, speed: 26 },
@@ -91,9 +92,13 @@ export class Hud {
     box.append(cv, body, more);
     this.console.replaceChildren(box);
     this.onSpeak?.(line, true);
-    const tw = typewrite(txt, line.text, v.speed, v.pitch);
-    await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
-    await tw.done;
+    for (const [i, page] of pages(line.text).entries()) {
+      if (i) { more.classList.add('show'); await waitInput(this.stage.root, undefined, tok); more.classList.remove('show'); talking = true; this.onSpeak?.(line, true); }
+      if (tok.dead) break;
+      const tw = typewrite(txt, page, v.speed, v.pitch);
+      await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
+      await tw.done;
+    }
     talking = false;
     this.onSpeak?.(line, false);
     more.classList.add('show');
@@ -114,12 +119,21 @@ export class Hud {
     body.append(el('div', 'line-name', who.name.toUpperCase()), txt);
     box.append(body, more);
     this.console.replaceChildren(box);
-    const tw = typewrite(txt, text, who.speed ?? 24, who.pitch ?? 1);
-    await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
-    await tw.done;
+    await this.paged(txt, more, text, who.speed ?? 24, who.pitch ?? 1, tok);
     more.classList.add('show');
     await waitInput(this.stage.root, undefined, tok);
     audio.sfx('tick');
+  }
+
+  /** Type text out a page at a time, waiting for the player between pages. */
+  private async paged(txt: HTMLElement, more: HTMLElement, text: string, speed: number, pitch: number, tok: Token) {
+    for (const [i, page] of pages(text).entries()) {
+      if (i) { more.classList.add('show'); await waitInput(this.stage.root, undefined, tok); more.classList.remove('show'); }
+      if (tok.dead) return;
+      const tw = typewrite(txt, page, speed, pitch);
+      await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
+      await tw.done;
+    }
   }
 
   /** Narration without a speaker (cutscenes). Waits for the player. */
@@ -130,9 +144,7 @@ export class Hud {
     const more = el('div', 'more', '▸');
     box.append(txt, more);
     this.console.replaceChildren(box);
-    const tw = typewrite(txt, text, 30, 0.7);
-    await Promise.race([tw.done, waitInput(this.stage.root, undefined, tok).then(() => tw.skip())]);
-    await tw.done;
+    await this.paged(txt, more, text, 30, 0.7, tok);
     more.classList.add('show');
     await waitInput(this.stage.root, undefined, tok);
   }
@@ -228,3 +240,4 @@ export function envoyTalker(sp: Speaker): Talker {
 }
 
 export { sleep };
+

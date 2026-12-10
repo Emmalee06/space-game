@@ -161,3 +161,5 @@ export interface GameResult {
 export const START_PP = 3;
 /** How long the delegates explore before the Council convenes. Councils themselves are untimed. */
 export const EXPLORE_MS = 120_000;
+/** The first time aboard is a little longer: there is a ship and a delegate to get to know. */
+export const FIRST_EXPLORE_MS = 150_000;
