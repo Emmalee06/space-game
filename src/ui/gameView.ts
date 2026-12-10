@@ -263,6 +263,8 @@ export class GameView {
     this.prompt.classList.add('hidden');
     this.tags.replaceChildren();
     this.bubbles.set([]);
+    // The Council's box belongs to the chamber (and its close-up) only.
+    if (id !== 'shot' && id !== 'closeup') this.layer.querySelectorAll('.decision').forEach((d) => d.remove());
     this.renderMe();
     this.updateMap();
     await this.stage.show(sc, trans, trans === 'black' ? 1.0 : 0.6);
