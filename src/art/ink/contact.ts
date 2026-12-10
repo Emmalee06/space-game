@@ -1,6 +1,8 @@
 import { HH, HW, type Ctx } from '../../engine/paint';
+import { ditherPattern } from '../../engine/stage';
 import { brush, cel, fill, line, oval, poly, rand, render, smooth, sparkle, vgrad, type Pt } from './ink';
 import { INK as K, MASTER } from './pal';
+import { burst, dots, glow, horizon, lanterns, ring, smoke, vignette, wash } from './moods';
 import { craft, drawTwinkles, halo, meteors, paintSky, planetSprite, twinkles } from './space';
 
 /**
@@ -111,6 +113,12 @@ function towers(seed: number, n: number, x0: number, x1: number, h0: number, h1:
   return Array.from({ length: n }, (_, i) => ({ x: x0 + (i / n) * (x1 - x0) + r() * 20, w: w0 + r() * (w1 - w0), h: h0 + r() * (h1 - h0), seed: i * 13 + seed }));
 }
 
+/** The sky over the city in each outcome: a colour rising from the horizon, and how strong. */
+const CITY_SKY: Record<string, [string, number]> = {
+  equal: [K.pk3, 1], flourish: [K.amber, 1.4], peace: [K.pk5, 1], protest: [K.pk2, 0.7],
+  control: [K.ph2, 1.2], punish: [K.peri0, 1], attack: [K.ember, 1.3], occupied: [K.pk1, 1.6], rebellion: [K.ember, 1.6],
+};
+
 /** A human city at night: towers, a street, and (when they live here) the visitors' domes and spires. */
 export function cityHD() {
   const GROUND = 468;
@@ -171,14 +179,61 @@ export function cityHD() {
       const occupied = has('rebellion', 'occupied');
       g.drawImage(layers.sky, 0, 0);
       drawTwinkles(g, tw, t);
+      // the colour of the sky says what kind of years these are
+      const glowSky = CITY_SKY[p.mode];
+      if (glowSky) horizon(g, glowSky[0], GROUND - 320, GROUND, glowSky[1]);
+      if (has('flourish', 'peace')) {
+        // a sun coming up behind the towers
+        const sy = GROUND - 70 - ease(age / 9) * (has('peace') ? 170 : 120);
+        for (const [r, c, l] of [[110, K.amber, 3], [80, K.amber, 6], [56, K.cream, 10], [40, K.white, 16]] as [number, string, number][]) { g.fillStyle = ditherPattern(g, l, c); g.beginPath(); g.arc(480, Math.round(sy), r, 0, Math.PI * 2); g.fill(); }
+      }
       g.drawImage(layers.far, 0, 0);
       g.drawImage(late ? layers.future : layers.near, 0, 0);
+      // curfew: the windows go dark
+      if (has('control', 'occupied')) wash(g, K.void, has('occupied') ? 6 : 5);
       // the visitors live here (their light breathes)
       const dim = has('control', 'peace') ? 0.45 : 1;
       g.globalAlpha = dim; g.drawImage(layers.alien, 0, 0); g.globalAlpha = 1;
       for (const x of [190, 470, 700]) halo(g, x, GROUND - 40, 46 + Math.sin(t * 1.3 + x) * 4, K.verbena, 0.06 * dim, 3);
       if (has('overflow', 'flourish', 'equal')) { const k = has('overflow') ? ease(age / 6) : 1; g.globalAlpha = k; g.drawImage(layers.overflow, 0, 0); g.globalAlpha = 1; }
       if (late || has('equal')) g.drawImage(layers.embassy, 0, 0);
+      // the good years: sky-bridges between the towers, gardens on the roofs
+      if (has('flourish')) {
+        for (const [y, x0, x1] of [[GROUND - 180, 90, 420], [GROUND - 240, 520, 860], [GROUND - 120, 300, 700]] as [number, number, number][]) {
+          g.fillStyle = K.sl3; g.fillRect(x0, y, x1 - x0, 4);
+          g.fillStyle = K.peri3; g.fillRect(x0, y, x1 - x0, 1);
+          for (let k = 0; k < 4; k++) { const u = (t * 0.06 + k / 4) % 1; g.fillStyle = k % 2 ? K.pk5 : K.cream; g.fillRect(Math.round(x0 + u * (x1 - x0)), y - 2, 3, 2); }
+        }
+        const r = rand(44);
+        for (let i = 0; i < 26; i++) { const x = Math.round(r() * HW), y = Math.round(GROUND - 160 - r() * 220); g.fillStyle = i % 3 ? K.gr4 : K.gr5; g.fillRect(x, y, 8 + Math.round(r() * 10), 4); g.fillStyle = K.gr6; g.fillRect(x + 2, y - 1, 3, 1); }
+      }
+      // control: the district wall, watchtowers, a gate, drones
+      if (has('control')) {
+        const top = GROUND - 96;
+        g.fillStyle = K.sl1; g.fillRect(0, top, HW, GROUND - top);
+        // courses of plate, buttresses lit from the city side, slits that watch
+        g.fillStyle = K.sl0; for (const y of [top + 30, top + 62]) g.fillRect(0, y, HW, 1);
+        for (let x = 0; x < HW; x += 96) {
+          g.fillStyle = K.sl2; g.fillRect(x, top + 4, 3, GROUND - top - 4);
+          g.fillStyle = K.sl0; g.fillRect(x + 3, top + 4, 9, GROUND - top - 4);
+          g.fillStyle = ditherPattern(g, 6, K.sl0); g.fillRect(x + 12, top + 4, 6, GROUND - top - 4);
+          for (let k = 0; k < 3; k++) { g.fillStyle = Math.sin(t * 1.7 + x * 0.3 + k) > 0.7 ? K.pink : K.pk1; g.fillRect(x + 34 + k * 16, top + 16, 6, 2); }
+        }
+        g.fillStyle = ditherPattern(g, 6, K.void); g.fillRect(0, GROUND - 26, HW, 26);
+        for (let x = 404; x < 556; x += 8) { g.fillStyle = (x / 8) % 2 ? K.amber : K.void; g.fillRect(x, GROUND - 66, 8, 4); }
+        g.fillStyle = K.sl3; g.fillRect(0, top, HW, 3);
+        g.fillStyle = K.sl2; for (let x = 0; x < HW; x += 6) g.fillRect(x, top - 4, 2, 4);
+        for (let x = 12; x < HW; x += 24) if (Math.sin(t * 2 + x * 0.05) > -0.4) { g.fillStyle = K.amber; g.fillRect(x, top - 3, 3, 2); }
+        for (const x of [120, 470, 820]) { g.fillStyle = K.sl2; g.fillRect(x - 10, top - 60, 20, 60); g.fillStyle = K.sl3; g.fillRect(x - 14, top - 64, 28, 6); g.fillStyle = Math.sin(t * 3 + x) > 0 ? K.pink : K.pk2; g.fillRect(x - 2, top - 70, 4, 4); }
+        g.fillStyle = K.void; g.fillRect(440, GROUND - 60, 80, 60);
+        g.fillStyle = Math.sin(t * 2) > 0 ? K.pink : K.gr6; g.fillRect(476, GROUND - 70, 8, 4);
+        for (let k = 0; k < 4; k++) {
+          const x = ((t * (26 + k * 7) + k * 260) % (HW + 80)) - 40, y = 150 + k * 46 + Math.sin(t * 1.5 + k) * 6;
+          g.fillStyle = K.sl0; g.fillRect(Math.round(x) - 7, Math.round(y) - 2, 14, 4); g.fillRect(Math.round(x) - 2, Math.round(y) - 5, 4, 3);
+          g.fillStyle = Math.sin(t * 6 + k) > 0 ? K.pink : K.pk2; g.fillRect(Math.round(x) - 1, Math.round(y) + 1, 2, 2);
+          g.fillStyle = ditherPattern(g, 2, K.pink); g.beginPath(); g.moveTo(Math.round(x), Math.round(y) + 2); g.lineTo(Math.round(x) - 26, GROUND); g.lineTo(Math.round(x) + 26, GROUND); g.fill();
+        }
+      }
       g.drawImage(layers.ground, 0, 0);
       // a fence: the permitted line (overflow), or the district wall (control, occupation)
       if (has('overflow', 'control', 'occupied')) {
@@ -196,7 +251,31 @@ export function cityHD() {
         if (w.alien) { fill(g, oval(x, w.y - 6 + Math.sin(t * 3 + w.x) * 1.5, 3, 3), K.phlox); g.fillStyle = K.verbena; g.fillRect(Math.round(x) - 2, Math.round(w.y - 3), 1, 3); g.fillRect(Math.round(x) + 1, Math.round(w.y - 3), 1, 3); }
         else { g.fillStyle = w.c; g.fillRect(Math.round(x), Math.round(w.y - 8), 2, 6); g.fillStyle = K.cream; g.fillRect(Math.round(x), Math.round(w.y - 10), 2, 2); }
       }
+      // festival: lanterns going up from the street; strings of pennants across it
+      if (has('equal')) {
+        for (let x = 20; x < HW; x += 90) for (let k = 0; k < 9; k++) { const px = x + k * 10, py = GROUND - 42 + Math.sin((k / 8) * Math.PI) * 12; g.fillStyle = k % 2 ? K.turq : K.pk5; g.fillRect(px, Math.round(py), 4, 5); }
+        lanterns(g, t, 28, 12, [K.pk5, K.amber, K.tq6], GROUND, 0.9);
+      }
+      if (has('flourish')) lanterns(g, t, 18, 31, [K.cream, K.pk5, K.tq6], GROUND, 0.7);
+      if (has('peace')) lanterns(g, t, 60, 57, [K.amber, K.pk5, K.cream, K.tq6], GROUND, 0.6);
       // the march
+      if (has('protest')) {
+        // police lights washing the street
+        const blue = Math.sin(t * 9) > 0;
+        for (const [x, b] of [[60, blue], [900, !blue]] as [number, boolean][]) glow(g, x, GROUND + 10, 240, b ? K.at3 : K.pink, 0.9);
+        // a line of shields across the street, facing the march
+        for (let k = 0; k < 12; k++) {
+          const x = 700 + k * 13, y = GROUND + 26 + (k % 2) * 8;
+          g.fillStyle = K.sl0; g.fillRect(x, y - 12, 5, 12); g.fillRect(x + 1, y - 15, 3, 3);
+          g.fillStyle = K.sl2; g.fillRect(x - 2, y - 11, 3, 10);
+          g.fillStyle = (k + Math.floor(t * 3)) % 4 ? K.peri2 : K.at3; g.fillRect(x + 2, y - 14, 2, 1);
+        }
+        for (const x of [60, 900]) { g.fillStyle = K.sl2; g.fillRect(x - 12, GROUND + 22, 24, 10); g.fillStyle = blue ? K.at3 : K.pink; g.fillRect(x - 8, GROUND + 18, 7, 4); g.fillStyle = blue ? K.pink : K.at3; g.fillRect(x + 1, GROUND + 18, 7, 4); }
+      }
+      if (has('punish')) {
+        // the tribunal: every light in the city turned on the hall
+        for (const x of [120, 340, 860, 1000]) { g.fillStyle = ditherPattern(g, 2, K.mist); g.beginPath(); g.moveTo(x - 30, 0); g.lineTo(x + 30, 0); g.lineTo(618, GROUND - 120); g.lineTo(582, GROUND - 120); g.fill(); }
+      }
       if (has('protest', 'punish')) {
         const cx = has('protest') ? 120 + ((t * 10) % 200) : 300;
         for (const c of crowd) {
@@ -224,6 +303,12 @@ export function cityHD() {
       if (has('rebellion', 'occupied', 'attack')) {
         const spots = has('attack') ? (age > 1.2 ? [[600, GROUND - 100]] : []) : [[260, GROUND - 120], [610, GROUND - 160], [860, GROUND - 90]];
         for (const [x, y] of spots) { halo(g, x, y, 22 + Math.sin(t * 9 + x) * 4, K.ember, 0.18, 3); halo(g, x, y - 6, 9, K.amber, 0.5, 2); for (let i = 0; i < 6; i++) { g.globalAlpha = 0.35; fill(g, oval(x + Math.sin(t + i) * 8, y - 20 - ((t * 20 + i * 14) % 90), 8 + i, 6 + i), K.sl2); } g.globalAlpha = 1; }
+      }
+      if (has('attack') && age > 1.2) smoke(g, t, [[600, GROUND - 120]]);
+      if (has('rebellion', 'occupied')) smoke(g, t, [[260, GROUND - 130], [610, GROUND - 170], [860, GROUND - 100]], has('rebellion'));
+      if (has('rebellion') && age > 3) {
+        // the occupation's flagship is hit: fire along its hull
+        for (let k = 0; k < 3; k++) burst(g, 600 + k * 40, 60 + k * 10, ((age - 3 + k * 0.4) % 1.6) / 1.6, K.ember, 34);
       }
       // the attack on the diplomatic centre
       if (has('attack') && age > 0.8 && age < 3.5) { const k = age - 0.8; halo(g, 600, GROUND - 110, 30 + k * 70, K.ember, 0.22 * Math.max(0, 1 - k / 2.7), 4); halo(g, 600, GROUND - 110, 20, K.white, 0.7 * Math.max(0, 1 - k), 2); }
@@ -276,6 +361,30 @@ export function frontierHD() {
       const age = t - p.eventAt;
       g.drawImage(sky, 0, 0);
       drawTwinkles(g, tw, t);
+      const pc = FACTION_COLS[p.power];
+      // the mood of the frontier in each outcome
+      if (has('destroy')) wash(g, K.void, 7 + Math.min(4, Math.floor(age)));                 // a night with no stars
+      if (has('compete', 'war')) vignette(g, K.pk1, 1.1);
+      if (has('uprising')) vignette(g, K.ember, 0.9 + 0.25 * Math.sin(t * 2.4));
+      if (has('cooperate')) glow(g, 520, 270, 260, K.amber, 0.7);
+      if (has('unite')) { vignette(g, K.amber, 0.55); glow(g, 500, 260, 340, K.amber, 0.4); }
+      if (has('divided', 'fraying')) {
+        // two territories, a wall between them
+        g.fillStyle = ditherPattern(g, 2, K.tq3); g.fillRect(0, 0, 470, HH);
+        g.fillStyle = ditherPattern(g, 2, K.pk2); g.fillRect(530, 0, HW - 530, HH);
+        for (let y = 0; y < HH; y += 8) { const x = 500 + Math.sin(y * 0.03) * 24; g.fillStyle = K.sl3; g.fillRect(Math.round(x) - 1, y, 3, 6); if ((y / 8) % 6 === 0 && Math.sin(t * 3 + y) > 0) { g.fillStyle = K.amber; g.fillRect(Math.round(x) - 1, y, 3, 2); } }
+      }
+      if (has('expand')) {
+        // the empire's colour floods outward from its capital world
+        const r = Math.min(760, 40 + age * 110);
+        g.fillStyle = ditherPattern(g, 3, pc); g.beginPath(); g.arc(360, 150, r, 0, Math.PI * 2); g.fill();
+        ring(g, 360, 150, r, pc, 2);
+      }
+      if (has('compete')) {
+        // the contested border, jagged across the map
+        let px = 470, py = 0;
+        for (let y = 24; y <= HH; y += 24) { const x = 470 + Math.sin(y * 0.05 + 1) * 40 + ((y * 7) % 23); dots(g, px, py, x, y, K.pink, 6, t); px = x; py = y; }
+      }
       const ordered = has('cooperate', 'divided', 'fraying', 'claims', 'unite', 'negotiate');
       // trade lanes between held worlds
       if (ordered) for (const [i, [a, b]] of lanes.entries()) {
@@ -315,12 +424,36 @@ export function frontierHD() {
         g.drawImage(ship(rebel ? FACTION_COLS[(p.power + 1 + (k % 4)) % 5] : FACTION_COLS[p.power]), Math.round(rebel ? x + k2 * 60 : x - k2 * 60), Math.round(y));
         if (has('destroy') && rebel && age > 1 + k * 0.15 && age < 1.6 + k * 0.15) halo(g, x + 60, y + 4, 16, K.ember, 0.5, 2);
       }
+      // united: every world joined by a golden thread
+      if (has('unite')) for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) dots(g, bodies[i].x, bodies[i].y, bodies[j].x, bodies[j].y, (i + j) % 2 ? K.amber : K.cream, 9, t * 0.6, 2);
+      // cooperation: one shared station between the worlds, in everyone's colours
+      if (has('cooperate')) {
+        const cx = 520, cy = 270, grow = ease(age / 4);
+        // every world sends its ships to the shared station
+        for (const [i, b] of bodies.entries()) {
+          const u = ((t * 0.09 + i * 0.17) % 1), x = b.x + (cx - b.x) * u, y = b.y + (cy - b.y) * u;
+          dots(g, b.x, b.y, cx, cy, FACTION_COLS[b.owner], 11, t * 0.5, 1);
+          g.drawImage(ship(FACTION_COLS[b.owner]), Math.round(x - 8), Math.round(y - 4));
+        }
+        // the station: a spindle and a ring in everyone's colours, still being built
+        const n = Math.round(12 + grow * 36);
+        for (let k = 0; k < n; k++) { const a = (k / 48) * Math.PI * 2 + t * 0.2, z = Math.sin(a); if (z >= 0) continue; g.fillStyle = FACTION_COLS[k % 5]; g.fillRect(Math.round(cx + Math.cos(a) * 58), Math.round(cy + z * 18), 3, 3); }
+        g.fillStyle = K.sl1; g.fillRect(cx - 7, cy - 26, 14, 52); g.fillStyle = K.sl3; g.fillRect(cx - 7, cy - 26, 4, 52); g.fillStyle = K.sl4; g.fillRect(cx - 12, cy - 4, 24, 8);
+        for (let k = 0; k < 5; k++) { g.fillStyle = Math.sin(t * 3 + k) > 0 ? FACTION_COLS[k] : K.cream; g.fillRect(cx - 1, cy - 22 + k * 10, 2, 2); }
+        for (let k = 0; k < n; k++) { const a = (k / 48) * Math.PI * 2 + t * 0.2, z = Math.sin(a); if (z < 0) continue; g.fillStyle = FACTION_COLS[k % 5]; g.fillRect(Math.round(cx + Math.cos(a) * 58), Math.round(cy + z * 18), 3, 3); }
+      }
+      // the uprising: alarms on every world the empire holds
+      if (has('uprising')) for (const [i, b] of bodies.entries()) { const ph = ((t * 0.7 + i * 0.3) % 1); g.globalAlpha = 1 - ph; ring(g, b.x, b.y, b.R + 8 + ph * 50, K.ember, 2); g.globalAlpha = 1; }
+      // destroyed: the coalition's ships burning, one after another
+      if (has('destroy')) for (let k = 0; k < 7; k++) { const ph = ((age * 0.45 + k * 0.37) % 1.4); burst(g, 120 + ((k * 137) % 760), 90 + ((k * 89) % 360), ph, k % 2 ? K.ember : K.amber, 50); }
+      if (has('negotiate')) { const r = 10 + ease((age - 1.5) / 3) * 70; g.globalAlpha = 0.8; ring(g, 500, 270, r, K.cream, 2); ring(g, 500, 270, r * 0.6, K.mist, 3); g.globalAlpha = 1; }
       if (has('negotiate')) { const a = ease((age - 1) / 3); g.strokeStyle = K.cream; g.globalAlpha = 0.5 * a; g.setLineDash([3, 6]); g.lineDashOffset = -t * 12; g.beginPath(); g.moveTo(220, 270); g.lineTo(780, 270); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; halo(g, 500, 270, 20, K.cream, 0.12 * a, 3); }
       if (has('war')) for (let k = 0; k < 4; k++) { if (Math.sin(t * 1.9 + k * 1.7) < 0.75) continue; const b = bodies[(k * 2 + 1) % bodies.length]; halo(g, b.x - 10, b.y + 12, 12, K.ember, 0.35, 2); }
       if (has('race', 'compete', 'war')) for (let k = 0; k < 10; k++) {
         const target = bodies[k % bodies.length], from = bodies[(k * 3 + 1) % bodies.length];
         const u = ((t * (0.05 + (k % 4) * 0.012)) + k * 0.13) % 1;
         const x = from.x + (target.x - from.x) * u, y = from.y + (target.y - from.y) * u + Math.sin(u * 6 + k) * 20;
+        if (has('race')) dots(g, x - 46, y + 8, x, y + 8, FACTION_COLS[k % 5], 5, t * 2, 1);
         g.drawImage(ship(FACTION_COLS[k % 5]), Math.round(x), Math.round(y));
       }
       if (has('compete')) for (let k = 0; k < 3; k++) {

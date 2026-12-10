@@ -1,4 +1,4 @@
-import { arrivalHD, cityHD, frontierHD } from '../art/ink/contact';
+import { cityHD, frontierHD } from '../art/ink/contact';
 import { moodOf, portraitOf } from '../art/ink/people';
 import { exteriorHD, galaxyHD } from '../art/ink/space';
 import { audio, type Mood } from '../engine/audio';
@@ -13,6 +13,7 @@ import { visibleChat, type ChatMsg, type Room } from '../net/room';
 import { preloadAll } from '../world/assets';
 import { AREA_ROOM, CHAR_WALKER, ROOM_AREA, VISITORS, crewNow, spotsIn } from '../world/cast';
 import { CouncilShot } from '../world/councilShot';
+import { orbitScene } from '../world/orbit';
 import { AREAS, ShipScene, type Actor, type Target } from '../world/ship';
 import type { Sign } from '../world/signs';
 import { ChatBox, esc } from './chat';
@@ -211,7 +212,7 @@ export class GameView {
     if (!sc) {
       sc = (id === 'galaxy' ? galaxyHD()
         : id === 'exterior' ? exteriorHD()
-        : id === 'arrival' ? arrivalHD()
+        : id === 'arrival' ? orbitScene()
         : id === 'city' ? cityHD()
         : id === 'frontier' ? frontierHD()
         : new CouncilShot(true)) as AnyScene;

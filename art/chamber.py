@@ -48,9 +48,9 @@ def chair_top(x):
 
 # --------------------------------------------------------------------------- the view
 
-def earth(R, seed):
+def earth(R, seed, clouds=0.62, tex=0.75):
     """Home: oceans and cloud, lit from the upper right; the night side shows its cities."""
-    img = planet(R, 'blue', seed, light=(0.78, -0.5), bands=0.0, cloud=0.75, atmo='#9fd0ff', rim='#e8f2ff')
+    img = planet(R, 'blue', seed, light=(0.78, -0.5), bands=0.0, cloud=tex, atmo='#9fd0ff', rim='#e8f2ff')
     S = img.shape[0]
     c = S / 2
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
@@ -64,8 +64,8 @@ def earth(R, seed):
     img[day & land, :3] = g[np.clip((lam[day & land] * 5).astype(int) + 2, 0, len(g) - 1)]
     # clouds whiten the lit side
     cl = value_noise(S, S, R * 0.05, seed + 7, 4) * 0.7 + value_noise(S, S, R * 0.012, seed + 8, 2) * 0.3
-    img[day & (cl > 0.62), :3] = rgb('#e8f2ff')
-    img[day & (cl > 0.56) & (cl <= 0.62), :3] = rgb('#a6b8f2')
+    img[day & (cl > clouds), :3] = rgb('#e8f2ff')
+    img[day & (cl > clouds - 0.06) & (cl <= clouds), :3] = rgb('#a6b8f2')
     # city lights on the night side, strung along the coasts
     coast = (value_noise(S, S, R * 0.09, seed + 5, 4) > 0.57) & (value_noise(S, S, 2.5, seed + 11, 2) > 0.6)
     night = inside & (lam < -0.02)

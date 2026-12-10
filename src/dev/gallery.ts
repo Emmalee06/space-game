@@ -1,8 +1,9 @@
-import { arrivalHD, cityHD, frontierHD } from '../art/ink/contact';
+import { cityHD, frontierHD } from '../art/ink/contact';
 import { exteriorHD, galaxyHD } from '../art/ink/space';
 import type { Stage } from '../engine/stage';
 import { ALL_WALKERS } from '../world/assets';
 import { CouncilShot } from '../world/councilShot';
+import { orbitScene } from '../world/orbit';
 import { ShipScene } from '../world/ship';
 import { TitleScene } from '../world/title';
 
@@ -16,7 +17,7 @@ export function previewScene(stage: Stage, name: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const scenes: Record<string, () => any> = {
     galaxy: galaxyHD, exterior: exteriorHD, title: () => new TitleScene(),
-    arrival: () => { const s = arrivalHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    arrival: () => { const s = orbitScene(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
     city: () => { const s = cityHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
     frontier: () => { const s = frontierHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
     closeup: () => { const s = new CouncilShot(true); s.view = cityHD(); if (arg) s.p.focus = { who: arg as never, mood: 'neutral', talking: false, since: 0 }; return s; },
