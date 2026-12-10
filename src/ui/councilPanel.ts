@@ -128,7 +128,7 @@ export class DecisionPanel {
   private example() {
     const said = this.spec.options.map((o) => `“${esc(o.label.toLowerCase())}”`);
     const list = said.length > 1 ? `${said.slice(0, -1).join(', ')} or ${said[said.length - 1]}` : said.join('');
-    return `<span class="dim dp-eg">Try something like ${list}.</span>`;
+    return `<span class="warn dp-eg">Say it more plainly: try something like ${list}.</span>`;
   }
 
   private label(id: string) { return this.spec.options.find((o) => o.id === id)?.label ?? id; }
@@ -146,7 +146,7 @@ export class DecisionPanel {
     if (this.spec.mine()) return;
     if (!r.option) {
       this.setMatch(null);
-      this.hint.innerHTML = `<span class="warn">${esc(r.clarify ?? 'Say it more plainly: what should happen?')}</span> ${this.example()}`;
+      this.hint.innerHTML = this.example();
       audio.sfx('glitch', 1.4);
       this.input.focus();
       this.input.select();

@@ -697,3 +697,5 @@ kbd { border: var(--px) solid currentColor; border-bottom-width: calc(var(--px) 
 .dp-tally:empty { display: none; }
 .dp-done { margin-top: 0; }
 .dp-chosen { font-size: calc(var(--u) * 9); font-weight: 700; }
+/* the example wording after an unreadable answer: small and tight so the box barely grows */
+.dp-hint .dp-eg { display: block; font-size: calc(var(--u) * 5.6); line-height: 1.25; }
