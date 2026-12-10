@@ -9,8 +9,8 @@ You are one of five delegates woken aboard the council ship **Elysium**. Walk th
 **Play:** https://space-game-swart-kappa.vercel.app
 
 - **Online, only real people play:** 1–5 delegates, room codes, no accounts, no AI seats. **Solo**, the other four delegates are played by AI: they explore, argue at the table, vote with their Influence Points and make their own last decision.
-- **Two minutes aboard.** Each era you have two minutes to explore before the Council convenes (the clock is the host's, so everyone sees the same time). Take your seat early and you wait in the chamber for the others. Voting and deciding wait for everyone present.
-- **Say what you decide.** At the Council you type your decision in your own words; the game reads it, asks again if it is unclear, and only the Council box counts (chat never does).
+- **Time aboard.** You have two and a half minutes to explore before the first Council convenes, and two minutes in later eras (the clock is the host's, so everyone sees the same time). Take your seat early and you wait in the chamber for the others. Voting and deciding wait for everyone present.
+- **Say what you decide.** The Council has two boxes: **World Chat**, where everyone talks it over, and **Final Decision**, where you type your decision in your own words. The game reads it and asks again if it is unclear. Only the Final Decision box counts. No options are listed.
 - **Drop out, come back.** A delegate who disconnects is waited for a little while, then the others carry on; **REJOIN** puts you back in your seat with your Influence Points, items and notes.
 
 ---
@@ -37,8 +37,8 @@ The two Councils decide the world. The 2550 decision is personal: every delegate
 
 | Step | What happens |
 | --- | --- |
-| **Aboard** | Two minutes on the clock. Walk the decks (the map in the corner shows the ship, signs point to the Council). Talk to the crew, help them, look closely at things that glimmer: discoveries, favours and clever dialogue earn Influence Points (IP). Your **hidden gift** wakes the first time you explore. Take your seat in the Council chamber when you're done, or be called there when time runs out. |
-| **Council** | Type what you decide ("let them dock", "we fight") and how much IP to stake (a number, or "all in"); press Enter, check how it was read, Enter again to confirm. Committed points are spent. The option with the most points wins. Ties go to the side with more delegates, then to the side whose delegates earned more IP in all, then to the Charter. Nobody sees a vote until every vote is in. |
+| **Aboard** | Two and a half minutes on the clock the first time, two minutes after that. Walk the decks (the map in the corner shows the ship, signs point to the Council). Talk to the crew, help them, look closely at things that glimmer: discoveries, favours and clever dialogue earn Influence Points (IP). Your **hidden gift** wakes the first time you explore. Take your seat in the Council chamber when you're done, or be called there when time runs out. |
+| **Council** | Talk it over in World Chat. Then type what you decide in the Final Decision box ("let them dock", "we fight") and how much IP to stake (a number, or "all in"); press Enter, check how it was read, Enter again to confirm. Committed points are spent. The option with the most points wins. Ties go to the side with more delegates, then to the side whose delegates earned more IP in all, then to the Charter. Nobody sees a vote until every vote is in. |
 | **Verdict** | Every vote, the totals and any tiebreak, then what the choice did, and the jump in time. |
 | **2550** | The crisis, and a decision that is yours alone. |
 | **Endings** | What the Council became, your own ending, and every delegate's fate. Secret alliances are revealed. |
@@ -112,6 +112,7 @@ All game art lives in `public/assets/` as PNG sprite sheets and layered room ima
 | Title | layered space vista: a planet's limb, its sun and the Elysium | `public/assets/title/` + `art/source/title.ase` |
 | Council chamber | 520 × 270, six layers: `sky` (Earth through the rose window), `back`, `shafts`, `table`, `light`, `fore`, plus `chamber.json` (seats, hologram) | `public/assets/rooms/chamber/` |
 | Arrival in orbit | 520 × 270: `sky`, `earth`, `station`, `light`, and `ships.png` (the fleet and pickets, three frames each) | `public/assets/scenes/orbit/` |
+| Cutscenes | 560 × 270 plates that drift past each other in parallax, each farther plate pulled toward the colour of the air (`art/lib/depth.py`), with dithered mist between them: **galaxy** (`sky`, `dust`, `world`, `fore`), **exterior** (the Elysium: `sky`, `giant`, `ship`, `light`, `fore`), **city** (four lights, `night`/`dawn`/`ember`/`cold`, each with `sky`, `far`, `mid`, `near`, `light`; shared `fore`, `mist`, `wall`, `bloom`, `sprites`) and **frontier** (`calm`/`war` skies and dust; `worlds`, `rocks`, `belt`, `fore`, `light`, `sprites`), each with a JSON of positions | `public/assets/scenes/<scene>/` |
 
 Everything uses one palette built from Phlox `#CAA9F3`, Verbena `#B37AD4`, Periwinkle `#7997E6`, Atlantis `#206ABC` and Phthalo Blue `#0E155E`, with hue-shifted ramps, ordered dithering and a separate emissive light layer.
 
@@ -125,6 +126,10 @@ python3 rooms.py
 python3 sprites.py
 python3 chamber.py
 python3 orbit.py
+python3 galaxy.py
+python3 exterior.py
+python3 city.py
+python3 frontier.py
 ```
 
 To edit the art by hand, install one of these on your own computer and open the `.ase` files in `art/source/`:
@@ -138,7 +143,8 @@ Export the layers back to `public/assets/` with the same file names (rooms: one 
 
 ```
 art/        the pixel-art pipeline (Python): lib/ (palette, painter, .ase writer, room kit),
-            rooms.py, sprites.py, title.py, chamber.py, orbit.py, source/ (editable .ase files)
+            rooms.py, sprites.py, title.py, chamber.py, orbit.py, galaxy.py, exterior.py, city.py, frontier.py,
+            source/ (editable .ase files)
 api/        interpret.ts: optional serverless reader for typed Council decisions
 public/assets/  exported PNG + JSON used by the game
 src/
@@ -147,8 +153,9 @@ src/
             chat (moderation), game (phases, the exploration clock, Influence Points, tiebreaks, endings)
   net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state sync, chat, player positions)
   world/    layout.json (rooms, doors, spots) · assets (loader, sprite drawing) · ship (walking, doors, NPCs)
-            cast (where the crew and hotspots stand aboard) · councilShot (the chamber in session) · orbit (the arrival) · signs · title
-  art/      cinematic scenes (ink/contact.ts: the cities and the frontier; ink/moods.ts: each outcome's light), portraits, emblems
+            cast (where the crew and hotspots stand aboard) · councilShot (the chamber in session) · signs · title
+            cutscenes: orbit (the arrival) · space (the galaxy, the Elysium) · city · frontier · cine (shared effects)
+  art/      the portraits (ink/people.ts)
   engine/   stage (canvas, scaling, transitions), paint (pixel primitives), audio (procedural WebAudio), tween, noise
   ui/       app (title, lobby), hud (dialogue box, choices), gameView (the story loop), decide + interpret (typed votes),
             councilPanel, chat, shipmap, journal, onboarding, fx (discoveries, speech bubbles)

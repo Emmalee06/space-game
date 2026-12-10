@@ -97,7 +97,8 @@ def silhouette(img, mask, k=0.16, toward='#05061a', speck=None, seed=0, rim=None
     h, w = mask.shape
     t = np.array(rgb(toward), np.float32)
     rows = np.array([sky_at(img, y) for y in range(h)], np.float32)
-    col = rows * (1 - k) + t * k
+    kk = np.asarray(k, np.float32).reshape(-1, 1) if np.ndim(k) else np.full((h, 1), k, np.float32)
+    col = rows * (1 - kk) + t * kk
     b = px.bayer(h, w)
     n = px.value_noise(h, w, 6, seed, 2)
     tex = (n - 0.5) * 0.08 + (b - 0.5) * 0.04
@@ -141,10 +142,11 @@ def shafts(w, h, beams, color='#d6e0ff', seed=0):
     return out
 
 
-def sky_bands(w, h, stops, seed=0, wobble=0.05):
-    """A sky as banded, dithered colour steps (top to bottom through `stops`)."""
+def sky_bands(w, h, stops, seed=0, wobble=0.05, span=None):
+    """A sky as banded, dithered colour steps (top to bottom through `stops`,
+    reaching the last one at row `span`)."""
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    v = yy / (h - 1) + (px.value_noise(h, w, 90, seed, 2) - 0.5) * wobble
+    v = yy / ((span or h) - 1) + (px.value_noise(h, w, 90, seed, 2) - 0.5) * wobble
     v = np.clip(v, 0, 1)
     n = len(stops)
     rr = np.array([rgb(c) for c in stops], np.float32)

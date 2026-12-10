@@ -1,6 +1,4 @@
-import { cityHD, frontierHD } from '../art/ink/contact';
 import { moodOf, portraitOf } from '../art/ink/people';
-import { exteriorHD, galaxyHD } from '../art/ink/space';
 import { audio, type Mood } from '../engine/audio';
 import type { Scene, Stage, Transition } from '../engine/stage';
 import { ease, tween } from '../engine/tween';
@@ -12,9 +10,12 @@ import { INTERACTIONS, NPCS, hotspotAction, npcEntry, sayLines, variantOf, visib
 import { visibleChat, type ChatMsg, type Room } from '../net/room';
 import { preloadAll } from '../world/assets';
 import { AREA_ROOM, CHAR_WALKER, ROOM_AREA, VISITORS, crewNow, spotsIn } from '../world/cast';
+import { cityScene } from '../world/city';
 import { CouncilShot } from '../world/councilShot';
+import { frontierScene } from '../world/frontier';
 import { orbitScene } from '../world/orbit';
 import { AREAS, ShipScene, type Actor, type Target } from '../world/ship';
+import { exteriorScene, galaxyScene } from '../world/space';
 import type { Sign } from '../world/signs';
 import { ChatBox, esc } from './chat';
 import { DecisionPanel } from './councilPanel';
@@ -114,6 +115,8 @@ export class GameView {
   /** Lines said aloud at the council table, by player id. */
   private seatSay = new Map<string, { text: string; until: number }>();
   private councilRefresh: (() => void) | null = null;
+  /** The open decision's option labels (for automated play-tests only; never shown). */
+  panelOpts: string[] = [];
   private helpBefore: HTMLButtonElement['onclick'];
   private unkey: () => void;
   private onPtr: (e: PointerEvent) => void;
@@ -172,10 +175,13 @@ export class GameView {
     const loop = () => { if (this.timers.length) { this.placeOverlays(); requestAnimationFrame(loop); } };
     requestAnimationFrame(loop);
     void preloadAll();
+    // build the painted scenes now, so their plates load before the story needs them
+    for (const id of ['galaxy', 'exterior', 'arrival', 'city', 'frontier']) this.scene(id);
     this.sync();
     // for automated play-tests (scripts/*.cjs)
     const v = this as unknown as { busy: boolean; current: string };
-    (window as unknown as { elysiumView: unknown }).elysiumView = { ship: this.ship, room: this.room, get busy() { return v.busy; }, get current() { return v.current; } };
+    const opts = () => this.panelOpts;
+    (window as unknown as { elysiumView: unknown }).elysiumView = { ship: this.ship, room: this.room, get busy() { return v.busy; }, get current() { return v.current; }, get options() { return opts(); } };
   }
 
   private get s(): GameState | null { return this.room.state; }
@@ -208,11 +214,11 @@ export class GameView {
   private scene(id: string): AnyScene {
     let sc = this.scenes.get(id);
     if (!sc) {
-      sc = (id === 'galaxy' ? galaxyHD()
-        : id === 'exterior' ? exteriorHD()
+      sc = (id === 'galaxy' ? galaxyScene()
+        : id === 'exterior' ? exteriorScene()
         : id === 'arrival' ? orbitScene()
-        : id === 'city' ? cityHD()
-        : id === 'frontier' ? frontierHD()
+        : id === 'city' ? cityScene()
+        : id === 'frontier' ? frontierScene()
         : new CouncilShot(true)) as AnyScene;
       this.scenes.set(id, sc);
     }
@@ -997,6 +1003,7 @@ export class GameView {
     this.hud.clearConsole();
     this.hud.setKnob(null);
     this.title(`${def.year} · The Council is in session`);
+    this.panelOpts = def.options.map((o) => o.label);
     const panel = new DecisionPanel({
       kicker: `${def.title} · ${def.year}`,
       question: def.question,
@@ -1117,6 +1124,7 @@ export class GameView {
     await this.show('closeup', 'dissolve');
     if (tok.dead) return;
     this.hud.clearConsole();
+    this.panelOpts = f.options.map((o) => o.label);
     const panel = new DecisionPanel({
       kicker: `${f.title} · 2550`,
       question: f.question,

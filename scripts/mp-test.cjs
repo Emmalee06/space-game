@@ -60,21 +60,24 @@ async function agent(p, name, o) {
     }
     // The Council's box: say it in words (the option's own name), Enter to read it, Enter again to cast.
     const typed = async (nth, final) => {
-      const label = (await p.textContent(`.dp-opt >> nth=${nth} >> b`).catch(() => '')).trim().toLowerCase();
-      await p.fill('.dp-input', final ? `I choose to ${label}` : `we should ${label}`);
-      await p.press('.dp-input', 'Enter'); await sleep(400);
+      // the options are not shown; play-tests read their names from the view's test hook.
+      // `.dp-input` also marks the World Chat box, so aim at the Final Decision box itself.
+      const box = '.dp-input:not(.dp-chat-in)';
+      const label = ((await p.evaluate((n) => window.elysiumView?.options?.[n] ?? '', nth)) || '').trim().toLowerCase();
+      await p.fill(box, final ? `I choose to ${label}` : `we should ${label}`);
+      await p.press(box, 'Enter'); await sleep(400);
       if (!final) await p.click('.dp-stake .mini:has-text("ALL")').catch(() => {});
       const heard = (await p.textContent('.dp-hint').catch(() => '')) ?? '';
       if (!heard.startsWith('Understood')) {
-        const dbg = await p.evaluate(() => ({ n: document.querySelectorAll('.decision').length, hints: [...document.querySelectorAll('.dp-hint')].map((h) => h.textContent), val: document.querySelector('.dp-input')?.value, dis: document.querySelector('.dp-input')?.disabled, act: document.activeElement?.className }));
+        const dbg = await p.evaluate(() => ({ n: document.querySelectorAll('.decision').length, hints: [...document.querySelectorAll('.dp-hint')].map((h) => h.textContent), val: document.querySelector('.dp-input:not(.dp-chat-in)')?.value, dis: document.querySelector('.dp-input:not(.dp-chat-in)')?.disabled, act: document.activeElement?.className }));
         log(name, 'NOT UNDERSTOOD:', label, '→', heard, JSON.stringify(dbg)); return;
       }
       if (SHOTS && !o[`c${final}`]) { o[`c${final}`] = 1; await p.screenshot({ path: `${SHOTS}/${name}-${final ? 'final' : 'council'}.png` }); }
-      await p.press('.dp-input', 'Enter');
+      await p.press(box, 'Enter');
       log(name, final ? 'final decision' : 'voted', `"${label}"`); await sleep(500);
     };
-    if (k === 'council' && !v.voted && (await p.$('.decision .dp-input:enabled'))) { await typed(o.pick ?? 0, false); continue; }
-    if (k === 'final' && !v.final && (await p.$('.decision.final .dp-input:enabled'))) { await typed(o.fin ?? 0, true); continue; }
+    if (k === 'council' && !v.voted && (await p.$('.decision .dp-input:not(.dp-chat-in):enabled'))) { await typed(o.pick ?? 0, false); continue; }
+    if (k === 'final' && !v.final && (await p.$('.decision.final .dp-input:not(.dp-chat-in):enabled'))) { await typed(o.fin ?? 0, true); continue; }
     if (k === 'verdict' && SHOTS && !o[`v${v.phase.era}`] && (await p.$('.result-banner'))) { o[`v${v.phase.era}`] = 1; await p.screenshot({ path: `${SHOTS}/${name}-verdict${v.phase.era}.png` }); }
     if (!v.ready || k === 'verdict' || k === 'intro') await p.keyboard.press('Space');
     await sleep(350);

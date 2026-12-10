@@ -24,6 +24,14 @@
 - [x] Ship map, signs to the Council, first-time tips, a journal, glimmering clues and discovery cards
 - [x] An illustrated Council chamber, a new home vista, an arrival in orbit, a distinct look for every outcome
 
+## v0.8: polish ✅
+- [x] Character select without jumping cards; onboarding that explains without spoiling
+- [x] Two and a half minutes for the first exploration
+- [x] Council: a World Chat box and a Final Decision box, no listed options
+- [x] A pixel font (Pixelify Sans) and a pixel skin for the whole UI in the game's palette; the dialogue box at the bottom centre, paged
+- [x] The goal panel removed; a subtle edge glow for alarms; a still camera in the chamber; brighter, more frequent sparkles
+- [x] The cutscenes repainted as layered pixel plates with depth: the galaxy, the Elysium, the city in four lights, the frontier
+
 ## Next
 - [ ] Hand-edit the art in Aseprite/Pixelorama on a machine that has them (see the README)
 - [ ] Door leaves that slide open as sprites; more props to examine in each room

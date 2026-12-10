@@ -1,9 +1,10 @@
-import { cityHD, frontierHD } from '../art/ink/contact';
-import { exteriorHD, galaxyHD } from '../art/ink/space';
 import type { Stage } from '../engine/stage';
 import { ALL_WALKERS } from '../world/assets';
+import { cityScene } from '../world/city';
+import { frontierScene } from '../world/frontier';
 import { CouncilShot } from '../world/councilShot';
 import { orbitScene } from '../world/orbit';
+import { exteriorScene, galaxyScene } from '../world/space';
 import { ShipScene } from '../world/ship';
 import { TitleScene } from '../world/title';
 
@@ -16,11 +17,11 @@ export function previewScene(stage: Stage, name: string) {
   const [id, arg] = name.split(':');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const scenes: Record<string, () => any> = {
-    galaxy: galaxyHD, exterior: exteriorHD, title: () => new TitleScene(),
+    galaxy: galaxyScene, exterior: exteriorScene, title: () => new TitleScene(),
     arrival: () => { const s = orbitScene(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
-    city: () => { const s = cityHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
-    frontier: () => { const s = frontierHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
-    closeup: () => { const s = new CouncilShot(true); s.view = cityHD(); if (arg) s.p.focus = { who: arg as never, mood: 'neutral', talking: false, since: 0 }; return s; },
+    city: () => { const s = cityScene(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    frontier: () => { const s = frontierScene(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
+    closeup: () => { const s = new CouncilShot(true); s.view = cityScene(); if (arg) s.p.focus = { who: arg as never, mood: 'neutral', talking: false, since: 0 }; return s; },
     shot: () => {
       const s = new CouncilShot(); s.me = 'a';
       s.seats = (['quill', 'varga', 'ilse', 'tamsin', 'halloran'] as const).map((who, i) => ({ id: 'abcde'[i], who, color: ['#ff7cc8', '#f6b468', '#55dcc6', '#b37ad4', '#7997e6'][i] }));
