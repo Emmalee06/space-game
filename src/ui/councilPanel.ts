@@ -124,6 +124,13 @@ export class DecisionPanel {
     if (!id) this.hint.innerHTML = HINT;
   }
 
+  /** After an answer the Council can't read: show what kind of words it understands. */
+  private example() {
+    const said = this.spec.options.map((o) => `“${esc(o.label.toLowerCase())}”`);
+    const list = said.length > 1 ? `${said.slice(0, -1).join(', ')} or ${said[said.length - 1]}` : said.join('');
+    return `<span class="dim dp-eg">Try something like ${list}.</span>`;
+  }
+
   private label(id: string) { return this.spec.options.find((o) => o.id === id)?.label ?? id; }
 
   private async submit() {
@@ -139,7 +146,7 @@ export class DecisionPanel {
     if (this.spec.mine()) return;
     if (!r.option) {
       this.setMatch(null);
-      this.hint.innerHTML = `<span class="warn">${esc(r.clarify ?? 'Say it more plainly: what should happen?')}</span>`;
+      this.hint.innerHTML = `<span class="warn">${esc(r.clarify ?? 'Say it more plainly: what should happen?')}</span> ${this.example()}`;
       audio.sfx('glitch', 1.4);
       this.input.focus();
       this.input.select();
