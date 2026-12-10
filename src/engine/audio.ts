@@ -187,7 +187,7 @@ class AudioEngine {
 
   // ---- SFX -----------------------------------------------------------------
 
-  sfx(name: Sfx | 'blip' | 'select' | 'confirm' | 'tick' | 'riser' | 'reveal', pitch = 1) {
+  sfx(name: Sfx | 'blip' | 'select' | 'confirm' | 'tick' | 'riser' | 'reveal' | 'coin', pitch = 1) {
     if (!this.ctx) return;
     const d = this.sfxBus;
     switch (name) {
@@ -195,6 +195,7 @@ class AudioEngine {
       case 'select': this.tone(660, 0.05, 'square', 0.02, d); break;
       case 'confirm': this.tone(523, 0.1, 'square', 0.025, d); setTimeout(() => this.tone(784, 0.18, 'square', 0.025, d), 80); break;
       case 'tick': this.tone(1200, 0.03, 'square', 0.02, d); break;
+      case 'coin': this.tone(NOTE(88), 0.09, 'square', 0.02, d); setTimeout(() => this.tone(NOTE(95), 0.35, 'square', 0.02, d), 70); break;
       case 'reveal': [0, 4, 7, 12].forEach((n, i) => setTimeout(() => this.tone(NOTE(72 + n), 1.2, 'triangle', 0.03, d), i * 140)); break;
       case 'boom': this.noise(2.5, 600, 0.5, 0.6, d, 'lowpass', 60); this.tone(80, 1.6, 'sine', 0.5, d, 30); break;
       case 'laser': this.tone(1800, 0.35, 'sawtooth', 0.04, d, 120); break;

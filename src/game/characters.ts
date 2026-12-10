@@ -27,7 +27,7 @@ export const CHARACTERS: Record<CharId, CharDef> = {
   nix: {
     name: 'NIX', title: 'The Trickster', color: '#a8f0a0',
     personality: 'Sneaky, charming in a crooked way, always three moves ahead.',
-    gift: { name: 'LIGHT FINGERS', text: 'Once per era, pick the pocket of a delegate in the same room for 2 Power Points. One time in three you get caught, lose 1 point, and they learn it was you. You can also pick locks (✂).' },
+    gift: { name: 'LIGHT FINGERS', text: 'Once per era, pick the pocket of a delegate in the same room for 2 Influence Points. One time in three you get caught, lose 1 point, and they learn it was you. You can also pick locks (✂).' },
   },
   vera: {
     name: 'VERA', title: 'The Oracle', color: '#b896d8',
@@ -37,7 +37,7 @@ export const CHARACTERS: Record<CharId, CharDef> = {
   luna: {
     name: 'LUNA', title: 'The Charmer', color: '#ff5fb4',
     personality: 'Confident, warm, persuasive. Every room turns to look.',
-    gift: { name: 'SILVER TONGUE', text: 'Options marked ✦ let you charm or distract certain creatures, unlock special dialogue and talk your way out of danger that costs others Power Points.' },
+    gift: { name: 'SILVER TONGUE', text: 'Options marked ✦ let you charm or distract certain creatures, unlock special dialogue and talk your way out of danger that costs others Influence Points.' },
   },
 };
 

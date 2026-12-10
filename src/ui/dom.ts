@@ -35,7 +35,8 @@ export function waitInput(root: HTMLElement, ms?: number, tok?: Token): Promise<
     const onKey = (e: KeyboardEvent) => { if (['Space', 'Enter', 'KeyE'].includes(e.code) && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); finish(); } };
     const timer = ms ? window.setTimeout(finish, ms) : 0;
     const watch = window.setInterval(() => { if (tok?.dead) finish(); }, 100);
-    setTimeout(() => { root.addEventListener('pointerdown', onPtr); window.addEventListener('keydown', onKey); }, 120);
+    // listen only after a beat (the input that started this shouldn't end it), and never once finished
+    setTimeout(() => { if (done) return; root.addEventListener('pointerdown', onPtr); window.addEventListener('keydown', onKey); }, 120);
   });
 }
 

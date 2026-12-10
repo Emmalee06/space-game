@@ -9,7 +9,7 @@ import type { Action } from './game';
  * AI delegates, for solo play only (online games are people only). They sit
  * in the empty seats and play by the same rules through the same actions:
  * they wander the ship and find a few things, take their seats, vote with
- * Power Points by temperament, and make their own 2550 decision. They never
+ * Influence Points by temperament, and make their own 2550 decision. They never
  * hold anything up: every step they take is immediate once it is their turn.
  */
 

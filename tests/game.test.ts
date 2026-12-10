@@ -3,7 +3,7 @@ import { moderate, isConstructive } from '../src/game/chat';
 import { act, advance, chat, collective, createGame, endingFor, player, privateView, publicView, start, tally, type SeatIn } from '../src/game/game';
 import { COUNCILS, FINALS, PERSONAL } from '../src/game/story';
 import type { CharId, GameState, Second } from '../src/game/types';
-import { CHAR_IDS } from '../src/game/types';
+import { CHAR_IDS, EXPLORE_MS } from '../src/game/types';
 import { HOTSPOTS, INTERACTIONS, NPCS, hotspotAction, interactionProblem, npcEntry, visibleOpts } from '../src/game/world';
 
 const seats = (chars: CharId[]): SeatIn[] => chars.map((c, i) => ({ id: 'p' + i, name: 'P' + i, char: c }));
@@ -55,6 +55,22 @@ describe('flow', () => {
     act(s, 'p0', { type: 'ready' }, 0);
     act(s, 'p0', { type: 'ready', on: false }, 0);
     expect(s.ready).not.toContain('p0');
+  });
+
+  it('convenes the Council when the two minutes aboard run out, ready or not', () => {
+    const s = newGame(['juno', 'mimi', 'nix']);
+    for (const p of s.players) act(s, p.id, { type: 'ready' }, 1000);
+    advance(s, 1000); // intro → explore 1, with the clock running
+    expect(s.phase).toEqual({ kind: 'explore', era: 1 });
+    expect(s.deadline).toBe(1000 + EXPLORE_MS);
+    act(s, 'p0', { type: 'ready', on: true }, 2000); // one delegate takes their seat early
+    expect(advance(s, 1000 + EXPLORE_MS - 1)).toBe(false); // the others are still exploring
+    expect(advance(s, 1000 + EXPLORE_MS)).toBe(true); // time: everyone is called in
+    expect(s.phase).toEqual({ kind: 'council', era: 1 });
+    expect(s.deadline).toBeNull(); // the council itself has no clock
+    for (const p of s.players) act(s, p.id, { type: 'vote', option: 'accept', points: 1 }, EXPLORE_MS + 5000);
+    expect(advance(s, 10 * EXPLORE_MS)).toBe(true); // it waits for votes, not for time
+    expect(s.phase).toEqual({ kind: 'verdict', era: 1 });
   });
 
   it('proceeds without an absent (disconnected) player', () => {

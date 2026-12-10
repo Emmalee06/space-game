@@ -5,17 +5,24 @@ import { audio, type Mood } from '../engine/audio';
 import type { Scene, Stage, Transition } from '../engine/stage';
 import { ease, tween } from '../engine/tween';
 import { CHARACTERS, GIFT_MARK } from '../game/characters';
-import { era, statusOf, waitingOn } from '../game/game';
-import { ERA2, INTRO, JUMP2, OUTCOMES, councilFor, finalFor, type Beat as StoryBeat, type OptionDef } from '../game/story';
+import { era, waitingOn } from '../game/game';
+import { ERA2, INTRO, JUMP2, OUTCOMES, councilFor, finalFor, type Beat as StoryBeat } from '../game/story';
 import type { CharId, GameState, Notice, Player, Speaker } from '../game/types';
-import { NPCS, hotspotAction, npcEntry, sayLines, variantOf, visibleOpts, type Hotspot, type NpcId } from '../game/world';
+import { INTERACTIONS, NPCS, hotspotAction, npcEntry, sayLines, variantOf, visibleOpts, type Hotspot, type NpcId } from '../game/world';
 import { visibleChat, type ChatMsg, type Room } from '../net/room';
 import { preloadAll } from '../world/assets';
 import { AREA_ROOM, CHAR_WALKER, ROOM_AREA, VISITORS, crewNow, spotsIn } from '../world/cast';
 import { CouncilShot } from '../world/councilShot';
 import { AREAS, ShipScene, type Actor, type Target } from '../world/ship';
+import type { Sign } from '../world/signs';
+import { ChatBox, esc } from './chat';
+import { DecisionPanel } from './councilPanel';
 import { Token, canvasCopy, el, sleep, waitInput } from './dom';
+import { Bubbles, Countdown, discoveryCard, type BubbleSpec } from './fx';
 import type { Hud, Line } from './hud';
+import { ITEMS, Journal } from './journal';
+import { onboarded, onboarding } from './onboarding';
+import { ShipMap, towardCouncil, type MapDot } from './shipmap';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyScene = Scene & { p?: any };
@@ -23,10 +30,8 @@ type SceneId = 'galaxy' | 'exterior' | 'arrival' | 'city' | 'frontier';
 
 /** Art pixels (480x270) → overlay units (640x360). */
 const U = 4 / 3;
-
-const ITEM_NAMES: Record<string, string> = {
-  biscuit: 'Kettle\'s biscuit', spark: 'Zib\'s spark', pearl: 'Planet pearl', vent_key: 'Vent key', comb: 'Silver comb', feather: 'Fluffy feather',
-};
+/** How long a line said aloud floats over the speaker. */
+const BUBBLE_MS = 5000;
 
 /** The story's beats, shown in the ship's own painted scenes. */
 function sceneOf(b: StoryBeat): { scene: SceneId; mode?: string } {
@@ -54,15 +59,18 @@ const END_SCENE: Record<string, [SceneId, string]> = {
 /**
  * One player's view of the shared story, aboard the walkable Elysium. The
  * Room supplies authoritative state; when the phase changes, the running
- * presentation is cancelled and the next one starts. Nothing runs on a
- * clock: every step waits for the players present.
+ * presentation is cancelled and the next one starts.
  *
- *   intro     2240: the visitors arrive.
- *   explore   walk the ship, talk to the crew, earn Power Points, take your seat.
- *   council   the chamber in session: pick an option, commit Power Points.
+ *   intro     2240: the visitors arrive (then, the first time, how to play).
+ *   explore   two minutes to walk the ship, talk to the crew and earn
+ *             Influence Points; take your seat early and wait in the chamber.
+ *   council   the chamber in session: say what you want, stake Influence.
  *   verdict   the votes, the tally, what it did; then time jumps.
  *   final     2550: the crisis, and a decision that is yours alone.
  *   ending    the future, your own fate, and everyone's.
+ *
+ * The HUD: you (top left), the clock (top centre), the ship map and the chat
+ * (bottom left), the dialogue box (bottom centre), and the journal (Tab).
  */
 export class GameView {
   private scenes = new Map<string, AnyScene>();
@@ -73,21 +81,27 @@ export class GameView {
   private shot = new CouncilShot();
   private layer = el('div', 'vp-layer');
   private tags = el('div', 'name-tags');
+  private bubbles = new Bubbles();
   private prompt = el('div', 'prompt hidden');
-  private objective = el('div', 'objective no-advance hidden');
-  private ppBar = el('div', 'inf-bar no-advance hidden');
-  private chatLog = el('div', 'chat-log');
+  private meCard = el('div', 'mecard no-advance hidden');
+  private goalEl = el('div', 'goal hidden');
+  private countdown = new Countdown();
   private toasts = el('div', 'toasts');
-  private chatIn = el('input', 'chat-in hidden no-advance') as HTMLInputElement;
-  private chatTo: string | null = null;
-  private journalEl: HTMLElement | null = null;
+  private map = new ShipMap();
+  private chat = new ChatBox();
+  private left = el('div', 'leftcol');
+  private journal: Journal;
+  private journalOpen = false;
+  private modals = 0;
   private busy = false;
-  private goal = '';
+  private switching = false;
+  private goalHtml = '';
   private offs: (() => void)[] = [];
   private timers: number[] = [];
   private lastPos = '';
   private lastPosAt = 0;
   private lastRoom = '';
+  private lastIP = -1;
   private chatSeen = -1;
   private noticeSeq = 0;
   private baseline = false;
@@ -96,7 +110,12 @@ export class GameView {
   private reveals: Notice[] = [];
   private revealing = false;
   private placed = false;
+  private visited = new Set<string>();
+  private signCache = new Map<string, Sign[]>();
+  /** Lines said aloud at the council table, by player id. */
+  private seatSay = new Map<string, { text: string; until: number }>();
   private councilRefresh: (() => void) | null = null;
+  private helpBefore: HTMLButtonElement['onclick'];
   private unkey: () => void;
   private onPtr: (e: PointerEvent) => void;
 
@@ -108,23 +127,32 @@ export class GameView {
     this.ship.onUse = (t) => void this.use(t);
     this.ship.onArea = (a) => this.enteredArea(a);
     this.ship.spotsOf = (a) => (this.s && this.meP ? spotsIn(this.s, this.meP, a) : []);
+    this.ship.signsOf = (a) => this.signs(a);
     this.ship.doorGuard = (d) => (d.to === 'quarters' && !this.meP?.flags.includes('crawl') ? 'The crew quarters are sealed. Somebody welded the door shut from the inside. There must be another way in.' : null);
-    this.ship.onRefused = (why) => { this.toastHtml(`<b>LOCKED.</b> ${escapeHtml(why)}`); audio.sfx('glitch'); };
+    this.ship.onRefused = (why) => { this.toast(`<b>Locked.</b> ${esc(why)}`, 'bad'); audio.sfx('glitch'); };
     this.shot.me = room.id;
-    this.stage.overlay.replaceChildren(this.layer, this.tags, this.prompt, this.objective, this.ppBar, this.chatLog, this.toasts, this.chatIn);
-    this.hud.menuBtn.onclick = () => this.exit(false);
-    this.hud.onSpeak = (line, talking) => this.speak(line, talking);
-    this.chatIn.maxLength = 200;
-    this.chatIn.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') { const v = this.chatIn.value.trim(); if (v) this.room.say(v, this.chatTo); this.closeChat(); }
-      if (e.key === 'Escape') this.closeChat();
+    this.chat.onSend = (text, to) => this.room.say(text, to);
+    this.chat.onOpen = (open) => { if (open) this.ship.releaseKeys(); this.relock(); };
+    this.journal = new Journal(() => {
+      const s = this.s, me = this.meP;
+      if (!s || !me) return null;
+      return {
+        s, me, priv: this.room.priv, online: (id) => this.room.online(id), isOnline: this.online, nearby: () => this.nearby(),
+        send: (a) => this.room.send(a), whisper: (id) => { this.closeJournal(); this.openChat(id); }, close: () => this.closeJournal(),
+      };
     });
+    this.left.append(this.chat.panel, this.chat.feed, this.map.root);
+    this.meCard.addEventListener('click', () => this.toggleJournal());
+    this.stage.overlay.replaceChildren(this.layer, this.tags, this.bubbles.root, this.prompt, this.meCard, this.goalEl, this.countdown.root, this.toasts, this.left);
+    this.hud.menuBtn.onclick = () => this.exit(false);
+    this.helpBefore = this.hud.helpBtn.onclick;
+    this.hud.helpBtn.onclick = () => void this.withModal(() => onboarding(this.stage.hud));
+    this.hud.onSpeak = (line, talking) => this.speak(line, talking);
     const key = (e: KeyboardEvent) => this.key(e);
     window.addEventListener('keydown', key);
     this.unkey = () => window.removeEventListener('keydown', key);
     this.onPtr = (e: PointerEvent) => {
-      if (this.current !== 'ship' || this.busy) return;
+      if (this.current !== 'ship' || this.ship.locked) return;
       if ((e.target as HTMLElement).closest('.no-advance, button, input')) return;
       const r = this.stage.overlay.getBoundingClientRect();
       this.ship.click(((e.clientX - r.left) / r.width) * 480, ((e.clientY - r.top) / r.height) * 270);
@@ -139,9 +167,10 @@ export class GameView {
     this.noticeSeq = Number.isFinite(stored) ? stored : 0;
     this.baseline = !Number.isFinite(stored) && !fresh;
     this.saveSeq = () => { try { localStorage.setItem(nkey, String(this.noticeSeq)); } catch { /* */ } };
+    if (s0) this.loadVisited(s0);
     this.offs.push(this.room.on(() => this.sync()));
     this.timers.push(window.setInterval(() => this.tick(), 100));
-    const loop = () => { if (this.timers.length) { this.placeTags(); requestAnimationFrame(loop); } };
+    const loop = () => { if (this.timers.length) { this.placeOverlays(); requestAnimationFrame(loop); } };
     requestAnimationFrame(loop);
     void preloadAll();
     this.sync();
@@ -165,9 +194,12 @@ export class GameView {
     this.ship.locked = true;
     this.room.leave(forget);
     this.hud.onSpeak = null;
+    this.hud.helpBtn.onclick = this.helpBefore;
     this.hud.clearConsole();
     this.hud.setKnob(null);
+    this.closeJournal();
     this.stage.overlay.replaceChildren();
+    this.stage.hud.querySelectorAll('.discovery, .onboard-wrap, .vision').forEach((n) => n.remove());
     this.stage.tint = null;
     this.onExit();
   }
@@ -222,11 +254,11 @@ export class GameView {
     if (this.current === id) return;
     const sc = id === 'shot' ? this.shot : this.scene(id);
     this.current = id;
-    this.closeChat();
-    this.ship.locked = true;
-    this.objective.classList.add('hidden');
+    this.relock();
     this.prompt.classList.add('hidden');
     this.tags.replaceChildren();
+    this.bubbles.set([]);
+    this.renderMe();
     await this.stage.show(sc, trans, trans === 'black' ? 1.0 : 0.6);
   }
 
@@ -246,15 +278,51 @@ export class GameView {
     this.layer.replaceChildren();
     this.hud.clearConsole();
     this.stage.tint = null;
-    if (this.current !== 'ship') { this.current = 'ship'; await this.stage.show(this.ship, trans, trans === 'black' ? 0.9 : 0.6); }
+    if (this.current !== 'ship') {
+      this.current = 'ship';
+      this.relock();
+      this.renderMe();
+      await this.stage.show(this.ship, trans, trans === 'black' ? 0.9 : 0.6);
+    }
+    if (this.s?.phase.kind !== 'explore' || this.current !== 'ship') return;
     this.busy = false;
-    this.ship.locked = this.seated;
-    this.objective.classList.remove('hidden');
-    this.refreshObjective();
+    this.relock();
+    this.renderMe();
     this.updateKnob();
     audio.setMood(this.shipMood());
     this.showPrompt(this.ship.target);
     void this.runReveals();
+  }
+
+  /** Seated early: wait in the chamber as the others arrive. */
+  private async toChamber(trans: Transition = 'dissolve') {
+    if (this.switching) return;
+    this.switching = true;
+    try {
+      this.layer.replaceChildren();
+      this.hud.clearConsole();
+      this.seatShot();
+      this.shot.absent = this.notSeated();
+      audio.setMood('council');
+      await this.show('shot', trans);
+    } finally { this.switching = false; }
+    if (this.s?.phase.kind !== 'explore' || this.current !== 'shot') return;
+    this.busy = false;
+    this.relock();
+    this.updateKnob();
+    this.waitNote();
+  }
+
+  /** In the waiting chamber: who is still out exploring. */
+  private notSeated() {
+    const s = this.s!;
+    return s.players.filter((p) => !s.ready.includes(p.id) || s.absent.includes(p.id)).map((p) => p.id);
+  }
+
+  private waitNote() {
+    if (this.current !== 'shot' || this.s?.phase.kind !== 'explore') return;
+    const w = waitingOn(this.s).filter((p) => p.id !== this.room.id);
+    this.hud.note(`<b>You've taken your seat.</b> ${w.length ? `Waiting for ${w.map((p) => esc(p.name)).join(', ')}.` : 'Everyone is here.'}<br><span class="dim">The Council convenes when everyone is seated, or when the clock runs out. Press <b>T</b> to talk.</span>`);
   }
 
   private shipMood(): Mood {
@@ -276,16 +344,23 @@ export class GameView {
 
   private get seated() { return !!this.s && this.s.phase.kind === 'explore' && this.s.ready.includes(this.room.id); }
 
+  /** Walking is allowed aboard, exploring, with nothing else in the way. */
+  private relock() {
+    const free = this.current === 'ship' && this.s?.phase.kind === 'explore' && !this.busy && !this.seated && !this.chat.isOpen && !this.journalOpen && this.modals === 0;
+    this.ship.locked = !free;
+    if (!free) this.prompt.classList.add('hidden');
+  }
+
   private sync() {
     const s = this.s;
     if (!s) return;
+    if (!this.visited.size) this.loadVisited(s);
     this.syncCast(s);
     this.ship.mood = variantOf(s) === 'B' && s.phase.kind === 'explore' ? 'alert' : 'calm';
-    this.refreshObjective();
-    this.renderPP();
+    this.renderMe();
     this.handleChat();
     this.handleNotices();
-    if (this.journalEl) this.renderJournal();
+    if (this.journalOpen) this.journal.render();
     const key = s.phase.kind + ('era' in s.phase ? s.phase.era : '');
     if (key !== this.phaseKey) {
       this.phaseKey = key;
@@ -293,17 +368,23 @@ export class GameView {
       this.tok = new Token();
       this.layer.replaceChildren();
       this.hud.clearConsole();
-      this.closeChat();
+      this.chat.close();
       this.hud.setKnob(null);
       this.closeJournal();
       this.councilRefresh = null;
+      this.signCache.clear();
       for (const r of this.pending.values()) r(null);
       this.pending.clear();
       void this.present(s, this.tok).catch((e) => console.error(e));
-    } else {
-      if (s.phase.kind === 'explore' && this.current === 'ship' && !this.busy) this.updateKnob();
-      this.councilRefresh?.();
+      return;
     }
+    if (s.phase.kind === 'explore' && !this.switching) {
+      if (this.seated && this.current === 'ship' && !this.busy) void this.toChamber('dissolve');
+      else if (!this.seated && this.current === 'shot') void this.toShip('dissolve');
+      else if (this.current === 'shot') { this.shot.absent = this.notSeated(); this.waitNote(); }
+      else if (this.current === 'ship' && !this.busy) this.updateKnob();
+    }
+    this.councilRefresh?.();
   }
 
   /** The crew: who is aboard this era and where they wander. */
@@ -323,7 +404,7 @@ export class GameView {
     this.ship.actors = [...next, ...this.ship.actors.filter((a) => a.peer)];
   }
 
-  /** Several times a second: tell everyone where you are; place the other delegates. */
+  /** Ten times a second: tell everyone where you are; place the others; run the clock and the map. */
   private tick() {
     const s = this.s;
     if (!s) return;
@@ -349,40 +430,108 @@ export class GameView {
       peers.push(a);
     }
     this.ship.actors = [...this.ship.actors.filter((a) => !a.peer), ...peers];
+    // the clock: two minutes aboard, then the Council
+    const ph = s.phase;
+    if (ph.kind === 'explore' && (this.current === 'ship' || this.current === 'shot')) {
+      this.countdown.show(s.deadline != null ? s.deadline - this.room.hostNow() : null,
+        s.players.map((p) => ({ color: CHARACTERS[p.char].color, seated: s.ready.includes(p.id), name: p.name })));
+    } else this.countdown.hide();
+    this.updateMap();
   }
 
-  private placeTags() {
-    if (this.current !== 'ship') { if (this.tags.childElementCount) this.tags.replaceChildren(); return; }
-    const tg = this.ship.target;
-    const want = this.ship.actors.filter((a) => a.area === this.ship.area && (a.peer || (tg?.kind === 'actor' && tg.actor === a)));
-    while (this.tags.childElementCount < want.length) this.tags.appendChild(el('div', 'name-tag'));
-    while (this.tags.childElementCount > want.length) this.tags.lastChild!.remove();
-    want.forEach((a, i) => {
-      const t = this.tags.children[i] as HTMLElement;
-      const [x, y] = this.ship.screenOf(a);
-      if (t.textContent !== a.name) t.textContent = a.name;
-      t.style.setProperty('--fc', a.color);
-      t.classList.toggle('peer', !!a.peer);
-      t.style.left = `calc(var(--u) * ${x * U})`;
-      t.style.top = `calc(var(--u) * ${(y - (a.who === 'oru' || a.who === 'shroom' ? 12 : a.who === 'zib' || a.who === 'pip' ? -14 : 2)) * U})`;
-    });
-    if (tg && !this.busy) this.prompt.style.left = `calc(var(--u) * ${(tg.x - this.ship.cam) * U})`;
+  private updateMap() {
+    const onShip = this.current === 'ship' && this.s?.phase.kind === 'explore';
+    this.map.root.classList.toggle('hidden', !onShip);
+    if (!onShip) return;
+    const locked = new Set<string>();
+    if (!this.meP?.flags.includes('crawl')) locked.add('quarters');
+    const dots: MapDot[] = [];
+    for (const a of this.ship.actors) if (a.peer) dots.push({ area: a.area, x: a.x, color: a.color });
+    dots.push({ area: this.ship.area, x: this.ship.me.x, color: CHARACTERS[this.me].color, me: true });
+    this.map.update(this.ship.area, this.visited, locked, dots);
   }
+
+  private loadVisited(s: GameState) {
+    try { for (const a of JSON.parse(localStorage.getItem(`elysium.seen.${this.room.code}.${s.seed}`) ?? '[]') as string[]) this.visited.add(a); } catch { /* */ }
+  }
+  private saveVisited() {
+    try { if (this.s) localStorage.setItem(`elysium.seen.${this.room.code}.${this.s.seed}`, JSON.stringify([...this.visited])); } catch { /* */ }
+  }
+
+  /** Every frame: name tags and speech bubbles follow the people they belong to. */
+  private placeOverlays() {
+    const now = performance.now();
+    const list: BubbleSpec[] = [];
+    if (this.current === 'ship') {
+      const tg = this.ship.target;
+      const here = this.ship.actors.filter((a) => a.area === this.ship.area);
+      const want = here.filter((a) => a.peer || (tg?.kind === 'actor' && tg.actor === a));
+      while (this.tags.childElementCount < want.length) this.tags.appendChild(el('div', 'name-tag'));
+      while (this.tags.childElementCount > want.length) this.tags.lastChild!.remove();
+      want.forEach((a, i) => {
+        const t = this.tags.children[i] as HTMLElement;
+        const [x, y] = this.ship.screenOf(a);
+        if (t.textContent !== a.name) t.textContent = a.name;
+        t.style.setProperty('--fc', a.color);
+        t.classList.toggle('peer', !!a.peer);
+        t.style.left = `calc(var(--u) * ${(x * U).toFixed(1)})`;
+        t.style.top = `calc(var(--u) * ${((y - this.headroom(a.who)) * U).toFixed(1)})`;
+      });
+      if (tg && !this.ship.locked) this.prompt.style.left = `calc(var(--u) * ${((tg.x - this.ship.cam) * U).toFixed(1)})`;
+      for (const a of [...here, this.ship.me]) {
+        if (!a.bubble || a.bubble.until < now) continue;
+        const [x, y] = this.ship.screenOf(a);
+        list.push({ key: a.key, x: x * U, y: (y - this.headroom(a.who) - 9) * U, text: a.bubble.text, color: a.color });
+      }
+    } else {
+      if (this.tags.childElementCount) this.tags.replaceChildren();
+      if (this.current === 'shot' && this.s) {
+        for (const p of this.s.players) {
+          const b = this.seatSay.get(p.id);
+          if (!b || b.until < now || this.shot.absent.includes(p.id)) continue;
+          const [x, y] = this.shot.headOf(p.id, this.stage.time);
+          // alternate seats speak from a little higher, so neighbours never overlap
+          const lift = this.shot.seatRank(p.id) % 2 === 1 ? 40 : 0;
+          list.push({ key: p.id, x: x * U, y: (y - 4) * U, text: b.text, color: CHARACTERS[p.char].color, lift, narrow: true });
+        }
+      }
+    }
+    this.bubbles.set(list);
+  }
+
+  /** How far above the head a tag sits (tall and floating sprites). */
+  private headroom(who: string) { return who === 'oru' || who === 'shroom' ? 12 : who === 'zib' || who === 'pip' ? -14 : 2; }
 
   private showPrompt(t: Target | null) {
-    if (!t || this.busy || this.current !== 'ship' || this.seated) { this.prompt.classList.add('hidden'); return; }
-    this.prompt.innerHTML = `<b>E</b> ${t.verb} <span>${escapeHtml(t.label)}</span>`;
+    if (!t || this.ship.locked || this.current !== 'ship') { this.prompt.classList.add('hidden'); return; }
+    this.prompt.innerHTML = `<b>E</b> ${t.verb} <span>${esc(t.label)}</span>`;
     this.prompt.classList.remove('hidden');
   }
 
   private enteredArea(a: string) {
     const room = AREA_ROOM[a];
     if (room && room !== this.lastRoom && this.s?.phase.kind === 'explore') { this.lastRoom = room; this.room.send({ type: 'room', room }); }
+    if (!this.visited.has(a)) { this.visited.add(a); this.saveVisited(); }
     if (this.current !== 'ship') return;
     const d = AREAS[a];
-    this.toastHtml(`<b>${d.name}</b> <span class="dim">${d.deck}</span>`, 'place');
-    this.refreshObjective();
+    this.toast(`<b>${d.name}</b> <span class="dim">${d.deck}</span>`, 'place');
     this.updateKnob();
+  }
+
+  /** Signs on the walls: which way to the Council Chamber. */
+  private signs(area: string): Sign[] {
+    if (this.s?.phase.kind !== 'explore') return [];
+    let list = this.signCache.get(area);
+    if (!list) {
+      list = [];
+      const d = towardCouncil(area);
+      if (d) {
+        if (d.kind !== 'edge') list.push({ x: d.x, dir: 'u', label: 'COUNCIL' });
+        for (let x = 170; x < AREAS[area].w - 60; x += 330) if (Math.abs(x - d.x) > 110) list.push({ x, dir: x < d.x ? 'r' : 'l', label: 'COUNCIL' });
+      }
+      this.signCache.set(area, list);
+    }
+    return list;
   }
 
   private year() {
@@ -390,29 +539,44 @@ export class GameView {
     return k === 'final' || k === 'ending' ? 2550 : this.s && era(this.s) === 2 ? 2250 : 2240;
   }
 
-  private refreshObjective() {
-    const s = this.s;
-    let extra = '';
-    if (s?.phase.kind === 'explore' && this.seated) {
-      const w = waitingOn(s).filter((p) => p.id !== this.room.id);
-      extra = `<div class="obj-wait">You've taken your seat. ${w.length ? `Waiting for ${w.map((p) => escapeHtml(p.name)).join(', ')}.` : 'The session is opening.'}</div>`;
+  /** You, top left: portrait, name, Influence. Click it for the journal. */
+  private renderMe() {
+    const s = this.s, p = this.meP;
+    const k = s?.phase.kind;
+    const show = !!s && !!p && k !== 'lobby' && k !== 'intro' && k !== 'ending' && this.current !== '' && this.current !== 'galaxy';
+    this.meCard.classList.toggle('hidden', !show);
+    const goal = show && k === 'explore' && this.current === 'ship';
+    this.goalEl.classList.toggle('hidden', !goal);
+    if (goal && this.goalEl.dataset.h !== this.goalHtml) { this.goalEl.dataset.h = this.goalHtml; this.goalEl.innerHTML = this.goalHtml; }
+    if (!show || !p) return;
+    const d = CHARACTERS[p.char];
+    if (!this.meCard.firstChild) {
+      this.meCard.style.setProperty('--fc', d.color);
+      this.meCard.title = 'Your journal (Tab)';
+      this.meCard.append(canvasCopy(portraitOf(p.char, {}, 64), 'mc-portrait'), el('div', 'mc-body'));
     }
-    const a = AREAS[this.ship.area];
-    this.objective.innerHTML = `<div class="obj-where">${a.name.toUpperCase()} · ${a.deck} · ${this.year()}</div><div class="obj-goal">${this.goal}</div>${extra}<div class="obj-keys">WASD / click to walk · E use · T speak · Tab notes</div>`;
+    const body = this.meCard.querySelector('.mc-body')!;
+    const html = `<div class="mc-name">${esc(p.name)}</div><div class="mc-char">${d.name} · ${this.year()}</div><div class="mc-ip"><b>${p.pp}</b> Influence</div><div class="mc-keys"><kbd>Tab</kbd> journal <kbd>T</kbd> chat</div>`;
+    if (body.innerHTML !== html) body.innerHTML = html;
+    if (this.lastIP >= 0 && p.pp > this.lastIP) {
+      const pop = el('div', 'mc-pop', `+${p.pp - this.lastIP}`);
+      this.meCard.appendChild(pop);
+      setTimeout(() => pop.remove(), 1600);
+    }
+    this.lastIP = p.pp;
   }
 
-  /** The pill button aboard: get to the council in one click, then sit. */
+  /** The pill button aboard: get to the council in one click, then sit; or leave the seat. */
   private updateKnob() {
     const s = this.s;
-    if (this.current !== 'ship' || this.busy || !s || s.phase.kind !== 'explore') return;
+    if (this.busy || !s || s.phase.kind !== 'explore') return;
     if (this.seated) {
-      this.ship.locked = true;
-      this.prompt.classList.add('hidden');
       this.hud.setKnob('LEAVE SEAT');
-      this.hud.onKnob = () => { this.room.send({ type: 'ready', on: false }); this.ship.locked = false; };
+      this.hud.onKnob = () => this.room.send({ type: 'ready', on: false });
       return;
     }
-    this.ship.locked = this.busy || !this.chatIn.classList.contains('hidden');
+    if (this.current !== 'ship') return;
+    this.relock();
     if (this.ship.area !== 'council') {
       this.hud.setKnob('GO TO THE COUNCIL');
       this.hud.onKnob = () => { this.ship.place('council', 360, 'u'); this.ship.me.y = 214; };
@@ -429,24 +593,15 @@ export class GameView {
     this.ship.me.x = 360; this.ship.me.face = 'u';
     this.room.send({ type: 'ready', on: true });
     audio.sfx('confirm');
-    this.ship.locked = true;
+    this.relock();
   }
 
-  private toastHtml(html: string, cls = '') {
+  private toast(html: string, cls = '') {
     const t = el('div', `toast ${cls}`, html);
     this.toasts.appendChild(t);
-    setTimeout(() => t.classList.add('out'), cls === 'place' ? 1600 : 6000);
-    setTimeout(() => t.remove(), cls === 'place' ? 2200 : 6800);
-    while (this.toasts.childElementCount > 4) this.toasts.firstChild!.remove();
-  }
-
-  /** Power Points: a chip per delegate at the top left. */
-  private renderPP() {
-    const s = this.s;
-    const k = s?.phase.kind;
-    if (!s || k === 'lobby' || k === 'intro' || k === 'ending') { this.ppBar.classList.add('hidden'); return; }
-    this.ppBar.classList.remove('hidden');
-    this.ppBar.innerHTML = `<span class="inf-h">POWER</span>${s.players.map((p) => `<span class="inf-chip${p.id === this.room.id ? ' me' : ''}${s.absent.includes(p.id) ? ' away' : ''}" style="--fc:${CHARACTERS[p.char].color}" title="${escapeHtml(p.name)} · ${statusOf(s, p.id)}">${CHARACTERS[p.char].name}<b>${p.pp}</b></span>`).join('')}`;
+    setTimeout(() => t.classList.add('out'), cls === 'place' ? 1800 : 5000);
+    setTimeout(() => t.remove(), cls === 'place' ? 2400 : 5600);
+    while (this.toasts.childElementCount > 3) this.toasts.firstChild!.remove();
   }
 
   // ---- notices, chat ---------------------------------------------------------
@@ -473,29 +628,25 @@ export class GameView {
   }
 
   private notice(n: Notice) {
-    const pp = n.pp ? `<b class="${n.pp > 0 ? 'hl' : 'red'}">${n.pp > 0 ? '+' : ''}${n.pp} PP</b> ` : '';
-    this.toastHtml(`${pp}<b>${escapeHtml(n.text)}</b>${n.lines?.length ? ` <span class="dim">${escapeHtml(n.lines.join(' '))}</span>` : ''}`, n.kind === 'penalty' ? 'bad' : '');
+    const pp = n.pp ? `<b class="${n.pp > 0 ? 'ok' : 'red'}">${n.pp > 0 ? '+' : ''}${n.pp} IP</b> ` : '';
+    this.toast(`${pp}<b>${esc(n.text)}</b>${n.lines?.length ? ` <span class="dim">${esc(n.lines.join(' '))}</span>` : ''}`, n.kind === 'penalty' ? 'bad' : n.kind === 'alliance' ? 'ally' : '');
     audio.sfx(n.kind === 'penalty' ? 'glitch' : n.kind === 'alliance' ? 'radio' : n.kind === 'reward' || n.kind === 'ability' ? 'reveal' : 'blip');
     if (n.kind === 'penalty' && (n.pp ?? 0) < 0) this.stage.shake = 0.6;
   }
 
   /** The hidden gift wakes, the first time you walk the ship. */
   private async runReveals() {
-    if (this.revealing || this.current !== 'ship' || !this.reveals.length) return;
+    if (this.revealing || this.current !== 'ship' || this.busy || this.modals || !this.reveals.length) return;
     this.revealing = true;
     while (this.reveals.length) {
       const n = this.reveals.shift()!;
       const d = CHARACTERS[this.me];
-      const card = el('div', 'panel gift-reveal no-advance');
-      card.style.setProperty('--fc', d.color);
-      card.append(el('div', 'banner', 'A HIDDEN GIFT AWAKENS'), canvasCopy(portraitOf(this.me, {}, 96), 'card-portrait'), el('div', 'end-title', `${GIFT_MARK[this.me]} ${escapeHtml(n.text)}`), el('div', 'end-epigraph', escapeHtml(n.lines?.join(' ') ?? '')),
-        el('div', 'dim small', `Only you know this. Look for ${GIFT_MARK[this.me]} options. (click to continue)`));
-      this.stage.overlay.appendChild(card);
-      audio.sfx('chord');
       this.stage.flash = 0.5;
-      await sleep(400);
-      await new Promise<void>((r) => card.addEventListener('click', () => r(), { once: true }));
-      card.remove();
+      await this.withModal(() => discoveryCard(this.stage.hud, {
+        kicker: 'A HIDDEN GIFT AWAKENS', title: `${GIFT_MARK[this.me]} ${n.text}`, text: n.lines?.join(' ') ?? '', pts: 0,
+        color: d.color, kind: 'gift', hold: true, portrait: canvasCopy(portraitOf(this.me, {}, 96)),
+        foot: `Only you know this. Look for ${GIFT_MARK[this.me]} in what you can do.`,
+      }));
     }
     this.revealing = false;
   }
@@ -503,128 +654,68 @@ export class GameView {
   private handleChat() {
     const list = visibleChat(this.room);
     const top = list.reduce((m, c) => Math.max(m, c.seq), 0);
-    if (this.chatSeen < 0) { for (const c of list.slice(-4)) this.heard(c, false); this.chatSeen = top; return; }
+    if (this.chatSeen < 0) { for (const c of list.slice(-40)) this.heard(c, false); this.chatSeen = top; return; }
     for (const c of list) if (c.seq > this.chatSeen) this.heard(c, true);
     this.chatSeen = Math.max(this.chatSeen, top);
   }
 
   private heard(c: ChatMsg, live: boolean) {
-    const fc = c.char ? CHARACTERS[c.char].color : '#caa9f3';
-    const toName = c.to ? this.s?.players.find((p) => p.id === c.to)?.name : null;
-    const line = el('div', `chat-line${c.to ? ' whisper' : ''}${c.from ? '' : ' ai'}`);
-    line.innerHTML = `<b style="color:${fc}">${escapeHtml(c.name)}</b>${c.to && c.from ? ` <span class="dim">→ ${escapeHtml(c.to === this.room.id ? 'you' : toName ?? '?')} (whisper)</span>` : ''} ${escapeHtml(c.text)}`;
-    this.chatLog.appendChild(line);
-    while (this.chatLog.childElementCount > 6) this.chatLog.firstChild!.remove();
-    setTimeout(() => line.classList.add('old'), 16000);
+    const color = c.char ? CHARACTERS[c.char].color : '#caa9f3';
+    const toName = c.to ? (c.to === this.room.id ? 'you' : this.s?.players.find((p) => p.id === c.to)?.name ?? '?') : null;
+    this.chat.add({ name: c.name, color, text: c.text, to: c.to && c.from ? toName : null, kind: c.to ? 'whisper' : c.from ? undefined : 'ai' }, live);
     if (!live) return;
-    const who = c.from === this.room.id ? this.ship.me : this.ship.actors.find((a) => a.peer && a.key === c.from);
-    if (who && !c.to) who.bubble = { text: c.text, until: performance.now() + 5000 };
+    if (!c.to && c.from) {
+      const until = performance.now() + BUBBLE_MS;
+      const who = c.from === this.room.id ? this.ship.me : this.ship.actors.find((a) => a.peer && a.key === c.from);
+      if (who) who.bubble = { text: c.text, until };
+      this.seatSay.set(c.from, { text: c.text, until });
+    }
     if (c.from !== this.room.id) audio.sfx('blip', 1.3);
   }
 
-  // ---- keys, chat, notes ----------------------------------------------------
+  // ---- keys, chat, journal ----------------------------------------------------
 
   private key(e: KeyboardEvent) {
-    if (e.target instanceof HTMLInputElement) return;
-    if (e.code === 'Tab') { e.preventDefault(); this.toggleJournal(); }
-    if (e.code === 'KeyT' && this.canChat()) { e.preventDefault(); this.openChat(null); }
-    if (e.code === 'Escape') { this.closeJournal(); this.closeChat(); }
+    if (e.target instanceof HTMLInputElement || e.defaultPrevented) return;
+    if (e.code === 'Tab') { e.preventDefault(); if (!this.modals) this.toggleJournal(); return; }
+    if (e.code === 'Escape') { this.closeJournal(); return; }
+    if ((e.code === 'KeyT' || e.code === 'Enter') && !e.repeat && this.canChat(e.code === 'Enter')) {
+      e.preventDefault();
+      this.openChat(null);
+    }
   }
 
-  /** Talking is allowed aboard, at the council and at the last decision. */
-  private canChat() {
+  /** Talking is allowed in the game whenever nothing else is asking for that key. */
+  private canChat(enter: boolean) {
     const k = this.s?.phase.kind;
-    if (k !== 'explore' && k !== 'council' && k !== 'final') return false;
+    if (!k || k === 'lobby' || this.modals || this.chat.isOpen) return false;
     if (this.hud.console.querySelector('.choices')) return false;
-    return (this.current === 'ship' && !this.busy) || k !== 'explore';
+    // Enter also continues dialogue: it opens the chat only when nothing is waiting for it.
+    if (enter && this.hud.busy) return false;
+    return true;
   }
 
   private openChat(to: string | null) {
-    this.chatTo = to;
     const name = to ? this.s?.players.find((p) => p.id === to)?.name ?? '' : '';
-    this.chatIn.placeholder = to ? `Whisper to ${name}… (Enter to send)` : 'Say it out loud, to everyone aboard… (Enter to send)';
-    this.chatIn.classList.remove('hidden');
-    this.chatIn.value = '';
-    this.ship.locked = true;
-    this.chatIn.focus();
-  }
-  private closeChat() {
-    if (this.chatIn.classList.contains('hidden')) return;
-    this.chatIn.classList.add('hidden');
-    this.chatIn.blur();
-    if (!this.busy && this.current === 'ship') this.ship.locked = this.seated;
+    this.chat.open(to, name);
   }
 
   private toggleJournal() {
-    if (this.journalEl) { this.closeJournal(); return; }
-    this.journalEl = el('div', 'panel journal no-advance');
-    this.stage.overlay.appendChild(this.journalEl);
-    this.renderJournal();
+    if (this.journalOpen) { this.closeJournal(); return; }
+    if (!this.s || !this.meP) return;
+    this.journalOpen = true;
+    this.chat.close();
+    this.stage.hud.appendChild(this.journal.root);
+    this.journal.render();
+    this.relock();
     audio.sfx('select');
   }
-  private closeJournal() { this.journalEl?.remove(); this.journalEl = null; }
-
-  private renderJournal() {
-    const s = this.s, p = this.meP, priv = this.room.priv, j = this.journalEl;
-    if (!s || !p || !j) return;
-    const d = CHARACTERS[this.me];
-    const awake = s.phase.kind !== 'intro';
-    j.style.setProperty('--fc', d.color);
-    j.innerHTML = `
-      <div class="banner">YOUR NOTES · ${escapeHtml(p.name)} · ${d.name} <span class="dim small">Tab / Esc to close</span></div>
-      <div class="j-cols">
-        <div>
-          <div class="j-h">YOUR GIFT</div>
-          ${awake ? `<div class="j-goal"><b>${GIFT_MARK[this.me]} ${d.gift.name}.</b> ${escapeHtml(d.gift.text)}</div><div class="j-steal"></div>` : '<div class="dim">Still asleep. It wakes when you first walk the ship.</div>'}
-          <div class="j-h">POCKETS</div>
-          <div class="j-t">${p.items.map((i) => escapeHtml(ITEM_NAMES[i] ?? i)).join(' · ') || '<span class="dim">Empty.</span>'}</div>
-          <div class="j-h">WHAT YOU'VE FOUND</div>
-          ${p.journal.slice(-6).map((x) => `<div class="j-t">${escapeHtml(x)}</div>`).join('') || '<div class="dim">Nothing yet. Talk to the crew; look closely at things.</div>'}
-        </div>
-        <div>
-          <div class="j-h">THE DELEGATES</div>
-          <div class="j-dels"></div>
-          ${s.players.length > 1 ? '<div class="dim small">Alliances are secret. Forming one earns +1 (once per era); voting together and winning earns more. Every vote is still your own.</div>' : ''}
-          <div class="j-h">SHIP FEED</div>
-          ${s.feed.slice(-5).reverse().map((f) => `<div class="j-t" style="color:${f.char ? CHARACTERS[f.char].color : 'inherit'}">${escapeHtml(f.text)}</div>`).join('') || '<div class="dim">Quiet aboard the Elysium.</div>'}
-        </div>
-      </div>`;
-    const dels = j.querySelector('.j-dels')!;
-    for (const o of s.players) {
-      const row = el('div', 'j-rel');
-      row.style.setProperty('--fc', CHARACTERS[o.char].color);
-      const on = !this.online || o.id === this.room.id || this.room.online(o.id);
-      row.append(el('span', 'j-f', `${escapeHtml(o.name)}${o.id === this.room.id ? ' (you)' : ''}`), el('span', 'j-who', `${CHARACTERS[o.char].name} · ${on ? statusOf(s, o.id) : 'OFFLINE'}`), el('b', '', `${o.pp} PP`));
-      if (o.id !== this.room.id && s.phase.kind !== 'ending') {
-        const btn = (label: string, op: 'offer' | 'accept' | 'decline' | 'break') => { const b = el('button', 'mini', label); b.onclick = () => { this.room.send({ type: 'ally', op, with: o.id }); audio.sfx('radio'); }; return b; };
-        const box = el('span', '');
-        if (priv?.allies.includes(o.id)) box.append(el('span', 'j-pact', 'ALLY'), btn('BREAK', 'break'));
-        else if (priv?.offersIn.includes(o.id)) box.append(btn('ACCEPT', 'accept'), btn('DECLINE', 'decline'));
-        else if (priv?.offersOut.includes(o.id)) box.append(el('span', 'dim small', 'offer sent…'));
-        else box.append(btn('ALLY?', 'offer'));
-        if (!o.id.startsWith('bot-')) {
-          const wh = el('button', 'mini', 'WHISPER');
-          wh.onclick = () => { this.closeJournal(); this.openChat(o.id); };
-          box.append(wh);
-        }
-        row.append(box);
-      } else row.append(el('span', ''));
-      dels.appendChild(row);
-    }
-    // Nix: pick a pocket.
-    const steal = j.querySelector('.j-steal');
-    if (steal && this.me === 'nix' && s.phase.kind === 'explore') {
-      if (p.stoleEra === era(s)) steal.append(el('div', 'dim small', 'Your fingers are still shaking from last time. Once per era.'));
-      else {
-        const near = this.nearby();
-        steal.append(el('div', 'dim small', near.length ? 'Close enough to rob (1 in 3 chance they catch you):' : 'Nobody is close enough to rob. Find someone in the same room.'));
-        for (const t of near) {
-          const b = el('button', 'mini', `✂ ${escapeHtml(t.name)}`);
-          b.onclick = () => { this.room.send({ type: 'steal', target: t.id }); audio.sfx('whoosh'); this.closeJournal(); };
-          steal.append(b);
-        }
-      }
-    }
+  private closeJournal() {
+    if (!this.journalOpen) return;
+    this.journalOpen = false;
+    this.journal.root.remove();
+    this.relock();
+    this.showPrompt(this.ship.target);
   }
 
   /** Other delegates in my room right now (for Nix). */
@@ -635,13 +726,24 @@ export class GameView {
     return s.players.filter((p) => p.id !== this.room.id && this.room.positions.get(p.id)?.room === room && Date.now() - (this.room.positions.get(p.id)?.at ?? 0) < 30_000);
   }
 
+  /** Something on top of everything (how to play, a discovery): the ship waits. */
+  private async withModal<T>(fn: () => Promise<T>): Promise<T> {
+    this.modals++;
+    this.chat.close();
+    this.relock();
+    try { return await fn(); } finally {
+      this.modals--;
+      this.relock();
+      if (!this.modals && this.current === 'ship' && !this.busy) { this.showPrompt(this.ship.target); void this.runReveals(); }
+    }
+  }
+
   // ---- interacting aboard ---------------------------------------------------
 
   private async modal(fn: (tok: Token) => Promise<void>) {
     if (this.busy) return;
     this.busy = true;
-    this.ship.locked = true;
-    this.prompt.classList.add('hidden');
+    this.relock();
     this.hud.setKnob(null);
     const tok = this.tok;
     try { await fn(tok); } finally {
@@ -649,9 +751,10 @@ export class GameView {
       if (this.current === 'ship' && tok === this.tok) {
         this.hud.clearConsole();
         this.busy = false;
-        this.ship.locked = this.seated || !this.chatIn.classList.contains('hidden');
+        this.relock();
         this.showPrompt(this.ship.target);
         this.updateKnob();
+        if (this.seated) void this.toChamber('dissolve');
         void this.runReveals();
       }
     }
@@ -673,34 +776,48 @@ export class GameView {
     if (t.spot.id === 'seat') return this.takeSeat();
     if (t.spot.id === 'notices') return this.modal(async (tok) => {
       const feed = s.feed.slice(-3).reverse();
-      for (const f of feed.length ? feed : [{ text: 'NOTICE: Delegates are reminded that the Council meets when every delegate has taken their seat. No exceptions. No timers. — ELY' }]) await this.hud.caption(f.text, tok);
+      for (const f of feed.length ? feed : [{ text: 'NOTICE: The Council convenes two minutes after the delegates wake, or sooner if every delegate is seated. Do not be late. — ELY' }]) await this.hud.caption(f.text, tok);
     });
     const h = (t.spot as { hot?: Hotspot }).hot;
-    if (h) return this.modal((tok) => this.trigger(h, tok));
+    if (h) return this.modal((tok) => this.trigger(h, tok, t.label));
   }
 
-  private async trigger(h: Hotspot, tok: Token) {
+  private async trigger(h: Hotspot, tok: Token, label: string) {
     const s = this.s!, p = this.meP!;
     if (h.vent && p.flags.includes('crawl')) { this.ship.place('quarters', 'main'); return; }
     const id = hotspotAction(s, p, h);
-    if (id) await this.perform(id, null, tok);
+    if (id) await this.perform(id, null, tok, label);
     else for (const l of h.look ?? ['Nothing interesting.']) { await this.hud.caption(l, tok); if (tok.dead) return; }
     if (h.vent && this.meP?.flags.includes('crawl') && !tok.dead) this.ship.place('quarters', 'main');
   }
 
-  /** Send an interaction to the host and show what happened. */
-  private async perform(id: string, speaker: Speaker | null, tok: Token) {
+  /** Send an interaction to the host, tell what happened, and celebrate what you found. */
+  private async perform(id: string, speaker: Speaker | null, tok: Token, subject: string) {
     const n = await this.ask(id);
     if (tok.dead) return;
     if (!n) { await this.hud.caption('…the ship seems not to hear you. (Connection slow? Try again.)', tok); return; }
     if (n.kind === 'reject') { await this.hud.caption(n.text, tok); return; }
     if (n.kind === 'ability') { this.stage.flash = 0.4; audio.sfx('chord'); }
-    if ((n.pp ?? 0) !== 0 || n.kind === 'ability') this.notice({ ...n, lines: [] });
+    if (n.kind === 'penalty') this.notice({ ...n, lines: [] });
     for (const l of n.lines ?? []) {
       if (speaker) await this.hud.say({ who: speaker, text: l.replace(/^["“]|["”]$/g, '') }, tok);
       else await this.hud.caption(l, tok);
       if (tok.dead) return;
     }
+    const it = INTERACTIONS[id];
+    const item = it?.give?.length ? ITEMS[it.give[0]] ?? { name: it.give[0], icon: '◆', desc: '' } : null;
+    const pts = n.pp ?? 0;
+    if (pts <= 0 && n.kind !== 'ability' && !item) return;
+    this.hud.clearConsole();
+    await this.withModal(() => discoveryCard(this.stage.hud, {
+      kicker: n.kind === 'ability' ? `${GIFT_MARK[this.me]} YOUR GIFT · ${n.text}` : pts > 0 ? n.text || 'DISCOVERY' : 'NEW ITEM',
+      title: item?.name ?? subject,
+      text: it?.journal ?? item?.desc ?? '',
+      pts: Math.max(0, pts),
+      color: CHARACTERS[this.me].color,
+      kind: n.kind === 'ability' ? 'gift' : 'find',
+      icon: item?.icon,
+    }));
   }
 
   private ask(id: string): Promise<Notice | null> {
@@ -727,12 +844,12 @@ export class GameView {
       for (const l of shown.slice(0, -1)) { await this.hud.say({ who: def.speaker, text: l }, tok); if (tok.dead) return; }
       first = false;
       const last = shown[shown.length - 1] ?? '…';
-      const pick = await this.hud.choose(`${def.name}: ${last}`, opts.map((o, i) => ({ id: String(i), label: o.label })), tok);
+      const pick = await this.hud.choose(`<b>${esc(def.name)}</b> ${esc(last)}`, opts.map((o, i) => ({ id: String(i), label: esc(o.label) })), tok);
       if (pick === null || tok.dead) return;
       const o = opts[Number(pick)];
       if (!o.act && !o.go && !o.reply) return; // goodbye
       for (const r of o.reply ?? []) { await this.hud.say({ who: def.speaker, text: r }, tok); if (tok.dead) return; }
-      if (o.act) { await this.perform(o.act, def.speaker, tok); await sleep(150); }
+      if (o.act) { await this.perform(o.act, def.speaker, tok, def.name); await sleep(150); }
       const next = o.go ?? (o.act ? npcEntry(this.s!, this.meP!, npc) : node);
       first = next !== node;
       node = next;
@@ -746,12 +863,12 @@ export class GameView {
       const o = s.players.find((x) => x.id === a.key);
       if (!o) return;
       const opts = [
-        ...(o.id.startsWith('bot-') ? [] : [{ id: 'whisper', label: `Whisper to ${o.name}.` }]),
+        ...(o.id.startsWith('bot-') ? [] : [{ id: 'whisper', label: `Whisper to ${esc(o.name)}.` }]),
         ...(priv?.offersIn.includes(o.id) ? [{ id: 'accept', label: 'Accept their secret alliance.' }] : priv?.allies.includes(o.id) || priv?.offersOut.includes(o.id) ? [] : [{ id: 'offer', label: 'Propose a secret alliance.' }]),
         ...(this.me === 'nix' && p.stoleEra !== era(s) ? [{ id: 'steal', label: '✂ Pick their pocket.' }] : []),
         { id: 'bye', label: 'Never mind.' },
       ];
-      const pick = await this.hud.choose(`${o.name} · ${CHARACTERS[o.char].name}`, opts, tok);
+      const pick = await this.hud.choose(`<b>${esc(o.name)}</b> <span class="dim">${CHARACTERS[o.char].name}</span>`, opts, tok);
       if (pick === 'whisper') { this.hud.clearConsole(); this.openChat(o.id); return; }
       if (pick === 'offer' || pick === 'accept') { this.room.send({ type: 'ally', op: pick, with: o.id }); audio.sfx('radio'); await this.hud.caption(pick === 'offer' ? `You offer ${o.name} a secret alliance. Nobody else will know.` : `You and ${o.name} are allies now. Secretly.`, tok); }
       if (pick === 'steal') { this.room.send({ type: 'steal', target: o.id }); audio.sfx('whoosh'); }
@@ -781,12 +898,19 @@ export class GameView {
     this.hud.setKnob(null);
   }
 
-  /** 2240: the visitors arrive. */
+  /** 2240: the visitors arrive. The first time, how to play. */
   private async intro(tok: Token) {
     this.busy = true;
     audio.setMood('space');
-    if (!this.s!.ready.includes(this.room.id)) await this.skippable(INTRO, tok, 'black');
-    else await this.show('exterior', 'black');
+    if (!this.s!.ready.includes(this.room.id)) {
+      await this.skippable(INTRO, tok, 'black');
+      if (tok.dead) return;
+      if (!onboarded()) {
+        this.hud.clearConsole();
+        await this.withModal(() => onboarding(this.stage.hud));
+        if (tok.dead) return;
+      }
+    } else await this.show('exterior', 'black');
     if (tok.dead) return;
     this.room.send({ type: 'ready' });
     this.waiting(tok, 'The delegates are waking up.');
@@ -797,18 +921,19 @@ export class GameView {
     const draw = () => {
       if (tok.dead) { clearInterval(iv); return; }
       const w = waitingOn(this.s!).filter((p) => p.id !== this.room.id);
-      this.hud.note(`${head}<br><span class="dim">${w.length ? `Waiting for ${w.map((p) => escapeHtml(p.name)).join(', ')}.` : 'Everyone is ready.'}</span>`);
+      this.hud.note(`${head}<br><span class="dim">${w.length ? `Waiting for ${w.map((p) => esc(p.name)).join(', ')}.` : 'Everyone is ready.'}</span>`);
     };
     const iv = setInterval(draw, 500);
     draw();
   }
 
-  /** Aboard: walk, talk, earn Power Points, take your seat. */
+  /** Aboard: two minutes to walk, talk and earn Influence; then the Council. */
   private async explore(e: 1 | 2, tok: Token) {
     const s = this.s!;
     const p = this.meP!;
-    if (!this.placed || this.ship.area === 'council' && !this.seated) {
-      const area = this.placed ? 'concourse' : ROOM_AREA[p.room] ?? 'concourse';
+    if (!this.placed || (this.ship.area === 'council' && !this.seated)) {
+      // Everyone wakes in the concourse, the ship's crossroads (a reload puts you back where you were).
+      const area = this.placed || p.room === 'hall' ? 'concourse' : ROOM_AREA[p.room] ?? 'concourse';
       this.placed = true;
       if (area === 'council') this.ship.place('council', 300 + s.players.indexOf(p) * 30, 'd');
       else this.ship.place(area, area === 'concourse' ? 470 + s.players.indexOf(p) * 22 : 300, 'd');
@@ -816,12 +941,12 @@ export class GameView {
     this.lastRoom = AREA_ROOM[this.ship.area];
     this.room.send({ type: 'room', room: this.lastRoom as Player['room'] });
     const def = councilFor(s, e);
-    this.goal = e === 1
-      ? `<b>2240 · ${escapeHtml(def.title)}.</b> ${escapeHtml(def.question)} Explore the ship, help its strange crew and earn Power Points (PP). When you're ready, take your seat in the Council Chamber.`
-      : `<b>2250 · ${escapeHtml(def.title)}.</b> ${escapeHtml(def.question)} The ship has changed. So has its crew. Earn what you can, then take your seat.`;
-    await this.toShip('black');
+    this.goalHtml = `<div class="goal-k">${def.year} · ${esc(def.title)}</div><div class="goal-q">${esc(def.question)}</div><div class="goal-h">${e === 1 ? 'Explore the ship, help its crew, earn Influence.' : 'The ship has changed. So has its crew.'}</div>`;
+    this.busy = false;
+    if (this.seated) await this.toChamber('black');
+    else await this.toShip('black');
     if (tok.dead) return;
-    this.title(e === 1 ? '2240 · ABOARD THE ELYSIUM' : `2250 · ${s.branch === 'A' ? 'THE NEW NEIGHBOURS' : 'THE SPACE RACE'}`);
+    this.title(e === 1 ? '2240 · Aboard the Elysium' : `2250 · ${s.branch === 'A' ? 'The New Neighbours' : 'The Space Race'}`);
   }
 
   private async yearJump(from: number, to: number, caption: string, tok: Token) {
@@ -854,7 +979,12 @@ export class GameView {
     this.shot.shot = 'wide';
   }
 
-  /** The council in session: pick an option, commit Power Points, in secret. */
+  private waitText() {
+    const w = waitingOn(this.s!).filter((p) => p.id !== this.room.id);
+    return w.length ? `Waiting for ${w.map((p) => esc(p.name)).join(', ')}. Nobody sees a vote until every vote is in. Press <b>Esc</b>, then <b>T</b> to talk.` : 'Counting…';
+  }
+
+  /** The council in session: say what you want, stake Influence, in secret. */
   private async council(e: 1 | 2, tok: Token) {
     const s = this.s!;
     const def = councilFor(s, e);
@@ -864,72 +994,46 @@ export class GameView {
     audio.setMood('council');
     await this.show('shot', 'black');
     if (tok.dead) return;
-    this.title(`${def.year} · THE COUNCIL IS IN SESSION`);
-    let sel: string | null = this.room.priv?.myVote?.option ?? null;
-    let leaned = !!sel;
-    let pts = Math.max(1, Math.ceil((this.meP?.pp ?? 0) / 2));
-    const panel = el('div', 'panel vote-panel no-advance');
-    this.layer.replaceChildren(panel);
-    const render = () => {
-      const s = this.s!, me = this.meP!, priv = this.room.priv;
-      if (s.phase.kind !== 'council') return;
-      pts = Math.min(pts, me.pp);
-      this.shot.absent = [...s.absent];
-      for (const id of s.ready) this.shot.lit[id] ??= this.stage.time;
-      const voted = priv?.myVote ?? null;
-      panel.replaceChildren(el('div', 'banner', `${escapeHtml(def.title)} · ${def.year}`), el('div', 'vq', escapeHtml(def.question)));
-      for (const o of def.options) panel.appendChild(this.optButton(o, (voted?.option ?? sel) === o.id, !!voted, this.me === 'vera' ? def.visions[o.id] : undefined, priv?.tally ? priv.tally[o.id] ?? 0 : null, tok, () => {
-        sel = o.id; audio.sfx('select');
-        if (!leaned) { leaned = true; this.room.send({ type: 'lean', option: o.id }); }
-        render();
-      }));
-      if (voted) {
-        const label = def.options.find((o) => o.id === voted.option)?.label ?? voted.option;
-        const w = waitingOn(s).filter((p) => p.id !== this.room.id);
-        panel.append(el('div', 'vdone', `YOUR VOTE: <b>${escapeHtml(label)}</b> with <b>${voted.points} PP</b>.<br><span class="dim">${w.length ? `Waiting for ${w.map((p) => escapeHtml(p.name)).join(', ')}. Nobody sees a vote until every vote is in. You can still talk (T).` : 'Counting…'}</span>`));
-      } else {
-        const row = el('div', 'vpts');
-        const minus = el('button', 'mini', '−'), plus = el('button', 'mini', '+'), all = el('button', 'mini', 'ALL');
-        minus.onclick = () => { pts = Math.max(0, pts - 1); render(); };
-        plus.onclick = () => { pts = Math.min(me.pp, pts + 1); render(); };
-        all.onclick = () => { pts = me.pp; render(); };
-        row.append(el('span', 'j-h', 'COMMIT POWER POINTS'), minus, el('b', 'vpts-val', String(pts)), plus, all, el('span', 'dim small', `of ${me.pp} · committed points are spent`));
-        const cast = el('button', 'btn primary', sel ? 'CAST VOTE' : 'CHOOSE AN OPTION');
-        cast.disabled = !sel;
-        cast.onclick = () => {
-          if (!sel) return;
-          this.room.send({ type: 'vote', option: sel, points: pts });
-          audio.sfx('confirm');
-          this.stage.flash = 0.3;
-        };
-        panel.append(row, cast);
-      }
+    this.hud.clearConsole();
+    this.hud.setKnob(null);
+    this.title(`${def.year} · The Council is in session`);
+    const panel = new DecisionPanel({
+      kicker: `${def.title} · ${def.year}`,
+      question: def.question,
+      options: def.options,
+      key: def.key,
+      stake: { pp: () => this.meP?.pp ?? 0, start: Math.max(1, Math.ceil((this.meP?.pp ?? 0) / 2)) },
+      visions: this.me === 'vera' ? def.visions : null,
+      mark: GIFT_MARK.vera,
+      tally: () => this.room.priv?.tally ?? null,
+      mine: () => this.room.priv?.myVote ?? null,
+      waiting: () => this.waitText(),
+      onLean: (o) => this.room.send({ type: 'lean', option: o }),
+      onCast: (o, pts) => { this.room.send({ type: 'vote', option: o, points: pts }); this.stage.flash = 0.3; },
+      onVision: (t) => void this.vision(t, tok),
+    });
+    this.layer.replaceChildren(panel.root);
+    this.councilRefresh = () => {
+      const st = this.s!;
+      if (st.phase.kind !== 'council') return;
+      this.shot.absent = [...st.absent];
+      for (const id of st.ready) this.shot.lit[id] ??= this.stage.time;
+      panel.render();
     };
-    this.councilRefresh = render;
-    render();
-    this.hud.note('<b>THE COUNCIL IS IN SESSION.</b> <span class="dim">Argue it out (T), then commit your Power Points. The option with the most points wins; ties go to the most delegates, then to the most points earned, then to the Charter. Votes are final.</span>');
-  }
-
-  private optButton(o: OptionDef, on: boolean, locked: boolean, vision: string | undefined, tally: number | null, tok: Token, pick: () => void) {
-    const b = el('button', `vopt${on ? ' sel' : ''}`);
-    b.disabled = locked && !vision;
-    b.append(el('div', 'vopt-label', escapeHtml(o.label)), el('div', 'vopt-blurb', escapeHtml(o.blurb)));
-    if (tally !== null) b.append(el('div', 'vopt-tally', `⌘ ${tally} PP so far`));
-    if (vision) {
-      const vb = el('span', 'vision-btn', '◉ VISION');
-      vb.onclick = (ev) => { ev.stopPropagation(); void this.vision(vision, tok); };
-      b.append(vb);
-    }
-    b.onclick = () => { if (!locked) pick(); };
-    return b;
+    this.councilRefresh();
+    setTimeout(() => { if (!tok.dead && !this.chat.isOpen) panel.focus(); }, 400);
   }
 
   private async vision(text: string, tok: Token) {
-    const v = el('div', 'panel vision no-advance', `<div class="j-h">◉ VERA SEES…</div><div class="end-epigraph">${escapeHtml(text)}</div>`);
-    this.stage.overlay.appendChild(v);
+    const v = el('div', 'vision no-advance', `<div class="vision-k">${GIFT_MARK.vera} VERA SEES…</div><div class="vision-t">${esc(text)}</div><div class="vision-f">click to close</div>`);
+    this.stage.hud.appendChild(v);
     this.stage.glitch = 0.6;
     audio.sfx('glitch');
-    await waitInput(this.stage.root, 8000, tok);
+    await new Promise<void>((r) => {
+      const done = () => { clearInterval(iv); r(); };
+      v.addEventListener('pointerdown', done, { once: true });
+      const iv = setInterval(() => { if (tok.dead) done(); }, 200);
+    });
     v.remove();
   }
 
@@ -959,7 +1063,7 @@ export class GameView {
         tag.style.setProperty('--fc', CHARACTERS[p.char].color);
         tag.style.left = `calc(var(--u) * ${hx * U})`;
         tag.style.top = `calc(var(--u) * ${(hy - 6) * U})`;
-        tag.append(el('span', 'rv-name', escapeHtml(p.name)), el('span', 'rv-choice', v ? `${escapeHtml(label(v.option))} · ${v.points} PP` : 'DID NOT VOTE'));
+        tag.append(el('span', 'rv-name', esc(p.name)), el('span', 'rv-choice', v ? `${esc(label(v.option))} · ${v.points} IP` : 'Did not vote'));
         tags.appendChild(tag);
         this.shot.lit[p.id] = this.stage.time;
         audio.sfx('blip', 0.7 + s.players.indexOf(p) * 0.15);
@@ -967,8 +1071,8 @@ export class GameView {
       }
       if (tok.dead) return;
       const max = Math.max(1, ...Object.values(rec.totals));
-      const rows = def.options.map((o) => `<div class="tot-row${o.id === rec.winner ? ' win' : ''}"><span class="tot-label">${escapeHtml(o.label)}</span><span class="tot-bar"><i style="width:${(rec.totals[o.id] / max) * 100}%"></i></span><span class="tot-n">${rec.totals[o.id]} PP · ${rec.voters[o.id]} vote${rec.voters[o.id] === 1 ? '' : 's'}</span></div>`).join('');
-      const banner = el('div', 'panel result-banner', `<div class="end-kicker">${def.year} · THE COUNCIL HAS DECIDED</div><div class="end-title">${escapeHtml(label(rec.winner))}</div>${rows}${rec.tiebreak ? `<div class="tiebreak">⚖ ${escapeHtml(rec.tiebreak.text)}</div>` : ''}${rec.notes.map((n) => `<div class="dim small">${escapeHtml(n)}</div>`).join('')}`);
+      const rows = def.options.map((o) => `<div class="tot-row${o.id === rec.winner ? ' win' : ''}"><span class="tot-label">${esc(o.label)}</span><span class="tot-bar"><i style="width:${(rec.totals[o.id] / max) * 100}%"></i></span><span class="tot-n">${rec.totals[o.id]} IP · ${rec.voters[o.id]} vote${rec.voters[o.id] === 1 ? '' : 's'}</span></div>`).join('');
+      const banner = el('div', 'panel result-banner', `<div class="end-kicker">${def.year} · The Council has decided</div><div class="end-title">${esc(label(rec.winner))}</div>${rows}${rec.tiebreak ? `<div class="tiebreak">⚖ ${esc(rec.tiebreak.text)}</div>` : ''}${rec.notes.map((n) => `<div class="dim small">${esc(n)}</div>`).join('')}`);
       this.layer.appendChild(banner);
       audio.sfx(rec.tiebreak ? 'alarm' : 'reveal');
       this.stage.flash = 0.4;
@@ -1011,31 +1115,27 @@ export class GameView {
     c.p.absent = [...s.absent];
     await this.show('closeup', 'dissolve');
     if (tok.dead) return;
-    let sel: string | null = null;
-    const panel = el('div', 'panel vote-panel final no-advance');
-    this.layer.replaceChildren(panel);
-    const render = () => {
-      if (this.s?.phase.kind !== 'final') return;
-      const mine = this.room.priv?.myFinal ?? null;
-      panel.replaceChildren(el('div', 'banner pink', `${escapeHtml(f.title)} · 2550`), el('div', 'vq', escapeHtml(f.question)), el('div', 'dim small', 'This decision is yours alone. Nobody can make it for you, and nobody sees it until the end.'));
-      for (const o of f.options) panel.appendChild(this.optButton(o, (mine ?? sel) === o.id, !!mine, this.me === 'vera' ? f.visions[o.id] : undefined, null, tok, () => { sel = o.id; audio.sfx('select'); render(); }));
-      if (mine) {
-        const w = waitingOn(this.s!).filter((p) => p.id !== this.room.id);
-        panel.append(el('div', 'vdone', `YOUR DECISION: <b>${escapeHtml(f.options.find((o) => o.id === mine)?.label ?? mine)}</b><br><span class="dim">${w.length ? `Waiting for ${w.map((p) => escapeHtml(p.name)).join(', ')}.` : 'Everyone has decided.'}</span>`));
-      } else {
-        const go = el('button', 'btn primary', sel ? 'MAKE THIS DECISION' : 'CHOOSE');
-        go.disabled = !sel;
-        go.onclick = () => { if (!sel) return; this.room.send({ type: 'final', choice: sel }); audio.sfx('confirm'); this.stage.flash = 0.3; };
-        panel.appendChild(go);
-      }
-    };
-    this.councilRefresh = render;
-    render();
-    this.hud.note('<b>Your last decision.</b> <span class="dim">You can still talk (T). It is final once made.</span>');
+    this.hud.clearConsole();
+    const panel = new DecisionPanel({
+      kicker: `${f.title} · 2550`,
+      question: f.question,
+      options: f.options,
+      key: s.second ?? 'A1',
+      final: true,
+      visions: this.me === 'vera' ? f.visions : null,
+      mark: GIFT_MARK.vera,
+      mine: () => { const m = this.room.priv?.myFinal; return m ? { option: m } : null; },
+      waiting: () => { const w = waitingOn(this.s!).filter((p) => p.id !== this.room.id); return w.length ? `Waiting for ${w.map((p) => esc(p.name)).join(', ')}.` : 'Everyone has decided.'; },
+      onCast: (o) => { this.room.send({ type: 'final', choice: o }); this.stage.flash = 0.3; },
+      onVision: (t) => void this.vision(t, tok),
+    });
+    this.layer.replaceChildren(panel.root);
+    this.councilRefresh = () => { if (this.s?.phase.kind === 'final') panel.render(); };
+    setTimeout(() => { if (!tok.dead && !this.chat.isOpen) panel.focus(); }, 400);
   }
 
   private title(text: string) {
-    const t = el('div', 'era-title', escapeHtml(text));
+    const t = el('div', 'era-title', esc(text));
     this.stage.overlay.appendChild(t);
     setTimeout(() => t.classList.add('out'), 2600);
     setTimeout(() => t.remove(), 3400);
@@ -1050,7 +1150,6 @@ export class GameView {
     this.busy = true;
     this.stage.tint = null;
     this.hud.setKnob(null);
-    this.chatLog.classList.add('hidden-end');
     this.toasts.replaceChildren();
     const [where, mode] = END_SCENE[`${sec}:${res.outcome}`] ?? END_SCENE[res.outcome] ?? ['city', 'flourish'];
     this.mode(where, mode);
@@ -1059,8 +1158,8 @@ export class GameView {
     audio.setMood(mine?.mood === 'light' ? 'future' : mine?.mood === 'dark' ? 'dark' : 'space');
     const path = s.councils.map((c) => councilFor({ ...s, branch: c.era === 2 ? s.branch : null } as GameState, c.era).options.find((o) => o.id === c.winner)?.label ?? c.winner);
     const card = el('div', 'panel end-card');
-    card.append(el('div', 'end-kicker', '2550 · WHAT THE COUNCIL BECAME'), el('div', 'end-title', escapeHtml(res.name)), el('div', 'end-epigraph', escapeHtml(res.text)),
-      el('div', 'path', [...path.map((p, i) => `<span class="path-step"><b>${i === 0 ? 2240 : 2250}</b> ${escapeHtml(p)}</span>`), `<span class="path-step"><b>2550</b> ${escapeHtml(OUTCOMES[sec].names[res.outcome] ?? '')}</span>`].join('<span class="arrow">→</span>')));
+    card.append(el('div', 'end-kicker', '2550 · What the Council became'), el('div', 'end-title', esc(res.name)), el('div', 'end-epigraph', esc(res.text)),
+      el('div', 'path', [...path.map((p, i) => `<span class="path-step"><b>${i === 0 ? 2240 : 2250}</b> ${esc(p)}</span>`), `<span class="path-step"><b>2550</b> ${esc(OUTCOMES[sec].names[res.outcome] ?? '')}</span>`].join('<span class="arrow">→</span>')));
     this.layer.replaceChildren(card);
     audio.sfx('reveal');
     this.hud.note('<span class="dim">Click to see your own ending.</span>');
@@ -1069,10 +1168,10 @@ export class GameView {
     if (mine) {
       const own = el('div', `panel end-card mood-${mine.mood}`);
       own.style.setProperty('--fc', CHARACTERS[this.me].color);
-      own.append(el('div', 'end-kicker', 'YOUR ENDING'), canvasCopy(portraitOf(this.me, {}, 96), 'card-portrait'), el('div', 'end-title', escapeHtml(mine.title)));
+      own.append(el('div', 'end-kicker', 'Your ending'), canvasCopy(portraitOf(this.me, {}, 96), 'card-portrait'), el('div', 'end-title', esc(mine.title)));
       this.layer.replaceChildren(own);
       if (mine.mood === 'dark') this.stage.tint = '#200810';
-      for (const l of mine.lines) { own.appendChild(el('p', 'end-epigraph', escapeHtml(l))); audio.sfx('tick'); await sleep(700); if (tok.dead) return; }
+      for (const l of mine.lines) { own.appendChild(el('p', 'end-epigraph', esc(l))); audio.sfx('tick'); await sleep(700); if (tok.dead) return; }
       this.hud.note('<span class="dim">Click to see what became of everyone.</span>');
       await waitInput(this.stage.root, undefined, tok);
       this.stage.tint = null;
@@ -1080,24 +1179,22 @@ export class GameView {
     }
     const f = finalFor(s);
     const board = el('div', 'panel board no-advance');
-    board.append(el('div', 'banner', 'THE DELEGATES OF THE ELYSIUM'));
+    board.append(el('div', 'end-kicker', 'The delegates of the Elysium'));
     for (const [i, p] of [...s.players].sort((a, b) => b.earned - a.earned).entries()) {
       const e = res.endings[p.id];
       const ch = s.finals?.[p.id];
       const row = el('div', `bd-row${p.id === this.room.id ? ' me' : ''}`);
       row.style.setProperty('--fc', CHARACTERS[p.char].color);
-      row.append(el('span', 'bd-rank', String(i + 1)), canvasCopy(portraitOf(p.char, {}, 24), 'emb-sm'), el('span', 'bd-name', `${escapeHtml(p.name)}<span class="dim small"> ${CHARACTERS[p.char].name}</span>`), el('span', 'bd-total', `${p.earned}`),
-        el('span', 'bd-legacy', `<b>${escapeHtml(e?.fate ?? '')}</b> <span class="dim small">${escapeHtml(f.options.find((o) => o.id === ch)?.label ?? 'NOT PRESENT')} · ${p.earned} PP earned in all</span>`));
+      row.append(el('span', 'bd-rank', String(i + 1)), canvasCopy(portraitOf(p.char, {}, 48), 'bd-portrait'), el('span', 'bd-name', `${esc(p.name)}<small>${CHARACTERS[p.char].name}</small>`), el('span', 'bd-total', `${p.earned}<small>IP</small>`),
+        el('span', 'bd-legacy', `<b>${esc(e?.fate ?? '')}</b> <span class="dim">${esc(f.options.find((o) => o.id === ch)?.label ?? 'Not present')}</span>`));
       board.appendChild(row);
     }
-    const name = (id: string) => escapeHtml(s.players.find((p) => p.id === id)?.name ?? '?');
-    if (s.players.length > 1) board.append(el('div', 'dim small', res.alliances.length ? `SECRET ALLIANCES: ${res.alliances.map(([a, b]) => `${name(a)} & ${name(b)}`).join(' · ')}` : 'No secret alliances were made.'));
-    const again = el('button', 'btn primary', '◆ MAIN MENU');
+    const name = (id: string) => esc(s.players.find((p) => p.id === id)?.name ?? '?');
+    if (s.players.length > 1) board.append(el('div', 'dim small', res.alliances.length ? `Secret alliances: ${res.alliances.map(([a, b]) => `${name(a)} & ${name(b)}`).join(' · ')}` : 'No secret alliances were made.'));
+    const again = el('button', 'btn primary', 'Main menu');
     again.onclick = () => this.exit(true);
     board.append(again);
     this.layer.replaceChildren(board);
     this.hud.note('<b>The story is over.</b> <span class="dim">Other choices lead to other futures: four worlds and many endings.</span>');
   }
 }
-
-function escapeHtml(s: string) { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }

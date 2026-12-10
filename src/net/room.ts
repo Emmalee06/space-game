@@ -22,9 +22,13 @@ import type { Transport } from './transport';
  * for everyone. Private channels are filtered by id on each client: fine for
  * a party game, not a security boundary (see docs/MULTIPLAYER.md).
  *
- * No bots: only people who joined are seated. A player who drops is shown as
- * OFFLINE; the group waits for them for a while, then carries on, and they
- * can rejoin with the same seat and progress.
+ * Online games seat only the people who joined (solo games add AI delegates).
+ * A player who drops is shown as OFFLINE; the group waits for them for a
+ * while, then carries on, and they can rejoin with the same seat and progress.
+ *
+ * The exploration clock runs on the host: the state carries `deadline` in host
+ * time, and every client estimates the host's clock from the timestamps on
+ * its messages, so everyone's countdown reaches zero together.
  */
 
 export interface LobbyPlayer { id: string; name: string; char: CharId | null; seen: number; online: boolean }
@@ -72,6 +76,7 @@ export class Room {
   priv: PrivateView | null = null;
   /** host clock minus local clock */
   clockOffset = 0;
+  private clockSamples: { v: number; at: number }[] = [];
   chat: ChatMsg[] = [];
   positions = new Map<string, Pos>();
   /** Local time of the last message from the host. */
@@ -194,7 +199,7 @@ export class Room {
       if (gone && !absent) { this.state.absent.push(sp.id); changed = true; }
       if (!gone && absent) { this.state.absent = this.state.absent.filter((x) => x !== sp.id); changed = true; }
     }
-    if (advance(this.state) || changed) this.pushState();
+    if (advance(this.state, now) || changed) this.pushState();
   }
 
   /** Solo only: each AI delegate takes one step per tick, so they are seen to play. */
@@ -247,8 +252,8 @@ export class Room {
         break;
       case 'act': {
         if (!this.state || !this.state.players.some((x) => x.id === m.id)) return;
-        if (act(this.state, m.id, m.action, now)) { advance(this.state); this.pushState(); }
-        else if (advance(this.state)) this.pushState();
+        if (act(this.state, m.id, m.action, now)) { advance(this.state, now); this.pushState(); }
+        else if (advance(this.state, now)) this.pushState();
         break;
       }
       case 'say': {
@@ -306,6 +311,20 @@ export class Room {
 
   // ---- all -----------------------------------------------------------------
 
+  /**
+   * Estimate the host's clock. A message can only arrive after it was sent, so
+   * every sample underestimates the offset (by the delivery delay, and by more
+   * for a retained message published a while ago): the largest recent sample
+   * is the best guess.
+   */
+  private sampleClock(hostTs: number) {
+    if (!Number.isFinite(hostTs) || hostTs <= 0) return;
+    const now = Date.now();
+    this.clockSamples.push({ v: hostTs - now, at: now });
+    this.clockSamples = this.clockSamples.filter((x) => now - x.at < 60_000).slice(-40);
+    this.clockOffset = Math.max(...this.clockSamples.map((x) => x.v));
+  }
+
   private onMessage(ch: string, msg: unknown) {
     if (ch === 'up') { this.handleUp(msg as UpMsg); return; }
     if (ch === 'pos') {
@@ -333,10 +352,11 @@ export class Room {
       if (l.room !== this.code) return;
       this.lobby = l;
       this.lastHostMsg = Date.now();
+      this.sampleClock(l.beat);
     } else if (ch === 'state') {
       const m = msg as { seq: number; at: number; host: string; state: GameState };
       if (m.host !== this.lobby.host && this.lobby.host) return;
-      this.clockOffset = m.at - Date.now();
+      this.sampleClock(m.at);
       this.state = m.state;
       this.lastHostMsg = Date.now();
     } else if (ch === 'chatlog') {

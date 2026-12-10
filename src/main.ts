@@ -1,3 +1,4 @@
+import '@fontsource-variable/nunito';
 import './styles.css';
 import { Stage } from './engine/stage';
 import { App } from './ui/app';

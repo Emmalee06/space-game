@@ -117,7 +117,7 @@ export const INTRO: Beat[] = [
   { scene: 'europa', act: 'europa:arrive', text: 'Then the lights came. Thirteen living ships, drifting toward Earth\'s territory.' },
   { scene: 'europa', text: 'They do not attack. They do not explain. They wait at the border, glowing.' },
   { scene: 'ship', text: 'Aboard the council ship ELYSIUM, five delegates are woken to decide what humanity will answer.' },
-  { scene: 'ship', text: 'Explore the ship. Talk to its strange crew. Gather Power Points. Then meet at the Council.' },
+  { scene: 'ship', text: 'Explore the ship. Talk to its strange crew. Gather Influence Points. Then meet at the Council.' },
 ];
 
 /** The world the delegates wake into for the second exploration. */

@@ -1,6 +1,6 @@
 import { CHARACTERS, SPEAKER_NAMES } from '../game/characters';
 import type { CharId, GameState, Player, RoomId } from '../game/types';
-import { HOTSPOTS, NPCS, hotspotsFor, variantOf, type Hotspot, type NpcId } from '../game/world';
+import { HOTSPOTS, NPCS, hotspotAction, hotspotsFor, variantOf, type Hotspot, type NpcId } from '../game/world';
 import type { WalkerId } from './assets';
 import type { SpotDef } from './ship';
 
@@ -49,6 +49,8 @@ export const NPC_AT: Record<NpcId, { area: string; range: [number, number]; who:
 };
 
 const base = (id: string) => (SPOT_AT[id] ? id : id.replace(/[AB]$/, ''));
+/** Things that lie on the floor (their glimmer sits low). */
+const LOW = new Set(['floor', 'hay', 'comb', 'box', 'crate', 'charts', 'device', 'tracker', 'vent']);
 
 /** A hotspot's place aboard. */
 export function placeOf(h: Hotspot): [string, number] | null {
@@ -64,7 +66,9 @@ export function spotsIn(s: GameState, p: Player, area: string): (SpotDef & { hot
       if (h.npc) continue;
       const at = placeOf(h);
       if (!at || at[0] !== area) continue;
-      out.push({ id: h.id, x: at[1], label: h.label, verb: h.vent ? 'Open' : 'Look', hot: h });
+      // Something still to find here glimmers now and then (subtly: see ship.ts).
+      const glint = !!hotspotAction(s, p, h);
+      out.push({ id: h.id, x: at[1], label: h.label, verb: h.vent ? 'Open' : 'Look', hot: h, glint, low: LOW.has(base(h.id)) });
     }
   }
   if (area === 'council') out.push({ id: 'seat', x: 360, label: 'Your seat', verb: 'Sit' });

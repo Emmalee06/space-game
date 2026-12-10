@@ -20,7 +20,13 @@ export function previewScene(stage: Stage, name: string) {
     city: () => { const s = cityHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
     frontier: () => { const s = frontierHD(); if (arg) { s.p.mode = arg; s.p.eventAt = 0; } return s; },
     closeup: () => { const s = new CouncilShot(true); s.view = cityHD(); if (arg) s.p.focus = { who: arg as never, mood: 'neutral', talking: false, since: 0 }; return s; },
-    shot: () => { const s = new CouncilShot(); s.me = 'concord'; if (arg) s.shot = arg as CouncilShot['shot']; return s; },
+    shot: () => {
+      const s = new CouncilShot(); s.me = 'a';
+      s.seats = (['quill', 'varga', 'ilse', 'tamsin', 'halloran'] as const).map((who, i) => ({ id: 'abcde'[i], who, color: ['#ff7cc8', '#f6b468', '#55dcc6', '#b37ad4', '#7997e6'][i] }));
+      s.lit = { a: 0, c: 0 }; s.speaker = 'b';
+      if (arg === 'absent') s.absent = ['d']; else if (arg === 'alert') s.alert = true; else if (arg) s.shot = arg as CouncilShot['shot'];
+      return s;
+    },
   };
   void stage.show((scenes[id] ?? scenes.galaxy)(), 'cut');
 }

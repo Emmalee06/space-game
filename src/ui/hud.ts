@@ -33,11 +33,11 @@ export class Hud {
   private knobLabel = el('div', 'knob-label');
   private sys = el('div', 'scr scr-sys');
   private muteBtn = el('button', 'sys-btn no-advance');
-  menuBtn = el('button', 'sys-btn no-advance', 'MENU');
-  private fsBtn = el('button', 'sys-btn no-advance', '⛶ FULLSCREEN');
+  menuBtn = el('button', 'sys-btn no-advance', 'Menu');
+  private fsBtn = el('button', 'sys-btn no-advance', '⛶');
   /** Called as a line starts (talking), finishes typing (not talking), and ends (null). */
   onSpeak: ((line: Line | null, talking: boolean) => void) | null = null;
-  helpBtn = el('button', 'sys-btn no-advance', 'HOW TO PLAY');
+  helpBtn = el('button', 'sys-btn no-advance', 'How to play');
   onKnob: (() => void) | null = null;
 
   constructor(private stage: Stage) {
@@ -45,6 +45,7 @@ export class Hud {
     this.knob.appendChild(this.knobLabel);
     this.knob.addEventListener('click', () => { if (!this.knob.disabled) { audio.sfx('confirm'); this.onKnob?.(); } });
     this.muteBtn.addEventListener('click', () => { audio.unlock(); audio.setMuted(!audio.muted); this.syncMute(); });
+    this.fsBtn.title = 'Fullscreen';
     this.fsBtn.addEventListener('click', () => stage.toggleFullscreen());
     this.sys.append(this.muteBtn, this.fsBtn, this.helpBtn, this.menuBtn);
     this.root.append(this.sys, this.knob, this.console);
@@ -52,7 +53,7 @@ export class Hud {
     this.setKnob(null);
   }
 
-  syncMute() { this.muteBtn.textContent = audio.muted ? '♪ SOUND OFF' : '♪ SOUND ON'; }
+  syncMute() { this.muteBtn.textContent = audio.muted ? '♪ Off' : '♪ On'; this.muteBtn.title = audio.muted ? 'Sound is off' : 'Sound is on'; }
 
   setKnob(label: string | null, glow = false) {
     this.knob.disabled = !label;
@@ -85,7 +86,7 @@ export class Hud {
     const body = el('div', 'line-body');
     const name = el('div', `line-name who-${line.who}`, SPEAKER_NAMES[line.who]);
     const txt = el('div', 'line-text');
-    const more = el('div', 'more', 'CONTINUE ▸');
+    const more = el('div', 'more', '▸');
     body.append(name, txt);
     box.append(cv, body, more);
     this.console.replaceChildren(box);
@@ -109,7 +110,7 @@ export class Hud {
     box.style.setProperty('--acc', who.accent);
     const body = el('div', 'line-body');
     const txt = el('div', 'line-text');
-    const more = el('div', 'more', 'CONTINUE ▸');
+    const more = el('div', 'more', '▸');
     body.append(el('div', 'line-name', who.name.toUpperCase()), txt);
     box.append(body, more);
     this.console.replaceChildren(box);
@@ -126,7 +127,7 @@ export class Hud {
     if (tok.dead) return;
     const box = el('div', 'caption');
     const txt = el('div', 'caption-text');
-    const more = el('div', 'more', 'CONTINUE ▸');
+    const more = el('div', 'more', '▸');
     box.append(txt, more);
     this.console.replaceChildren(box);
     const tw = typewrite(txt, text, 30, 0.7);
@@ -181,7 +182,7 @@ export class Hud {
         btns[i].classList.add('picked');
         setTimeout(() => finish(options[i].id), 220);
       };
-      setTimeout(() => window.addEventListener('keydown', key, true), 250);
+      setTimeout(() => { if (!finished) window.addEventListener('keydown', key, true); }, 250);
       box.append(head, list);
       if (typed) {
         const row = el('div', 'choice-typed no-advance');

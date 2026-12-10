@@ -1,7 +1,7 @@
 /**
  * Chat moderation and scoring. Pure functions, run by the host.
  *
- *  - Profanity and harassment are masked and cost Power Points.
+ *  - Profanity and harassment are masked and cost Influence Points.
  *  - Constructive messages (sharing clues, proposing, thanking, reasoning)
  *    can earn a small reward, rarely: at most once a minute, twice an era,
  *    and never for repeats or near-repeats. Volume earns nothing.

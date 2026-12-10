@@ -2,7 +2,7 @@ import { CHARACTERS } from './characters';
 import { CHAT, isConstructive, moderate, similarity } from './chat';
 import { ABSENT, CHAR_EPILOGUE, LEGACY_LINES, OUTCOMES, PERSONAL, PUSHES, councilFor, finalFor, type EndingText } from './story';
 import type { CharId, CouncilRecord, GameState, Notice, Player, PrivateView, RoomId, Second, Vote } from './types';
-import { RING, START_PP } from './types';
+import { EXPLORE_MS, RING, START_PP } from './types';
 import { INTERACTIONS, interactionProblem } from './world';
 import { clamp, rand } from './util';
 
@@ -12,8 +12,11 @@ import { clamp, rand } from './util';
  * given the seed and the sequence of actions (and the host's clock, passed in
  * as `now`, which only affects chat rate limits and persuasion order).
  *
- * There are no AI players: only the humans in the room are seated.
- * There are no timers: a phase ends when every present player is done.
+ * Online, only the humans in the room are seated (solo games fill the empty
+ * seats with AI delegates, see ai.ts). Exploring lasts two minutes at most:
+ * the Council convenes when the host's clock passes `deadline`, or sooner if
+ * every present delegate has taken their seat. Everything else ends when every
+ * present player is done.
  */
 
 export type Action =
@@ -36,7 +39,7 @@ export function createGame(seats: SeatIn[], seed: number): GameState {
     stoleEra: 0,
   }));
   return {
-    v: 4, seed, rng: seed, phase: { kind: 'lobby' }, players, ready: [], absent: [],
+    v: 4, seed, rng: seed, phase: { kind: 'lobby' }, players, ready: [], absent: [], deadline: null,
     branch: null, second: null, world: [], claimed: {}, councils: [], finals: null, result: null, feed: [], seq: 0,
     secret: { votes: {}, leans: {}, talk: [], finals: {}, alliances: [], offers: [], allyRewarded: [], notices: {} },
   };
@@ -63,7 +66,7 @@ function feed(s: GameState, text: string, char?: CharId) {
   if (s.feed.length > 12) s.feed.shift();
 }
 
-/** Change a player's Power Points. Earned influence only grows with rewards and shrinks with penalties. */
+/** Change a player's Influence Points. Earned influence only grows with rewards and shrinks with penalties. */
 export function award(_s: GameState, p: Player, d: number) {
   const before = p.pp;
   p.pp = Math.max(0, p.pp + d);
@@ -194,14 +197,14 @@ function steal(s: GameState, p: Player, target: string): boolean {
   p.stoleEra = e;
   if (rand(s) < 1 / 3) {
     const lost = award(s, p, -1);
-    notify(s, p.id, { kind: 'penalty', text: 'CAUGHT!', pp: lost, lines: [`${t.name} caught your hand in their pocket. You lose 1 Power Point, and they know it was you.`] });
+    notify(s, p.id, { kind: 'penalty', text: 'CAUGHT!', pp: lost, lines: [`${t.name} caught your hand in their pocket. You lose 1 Influence Point, and they know it was you.`] });
     notify(s, t.id, { kind: 'alliance', text: 'THIEF!', lines: [`You caught NIX (${p.name}) trying to pick your pocket!`] });
     feed(s, `Someone was caught pickpocketing in the ${t.room.toUpperCase()}.`);
   } else {
     const amt = Math.min(2, t.pp);
     t.pp -= amt;
     p.pp += amt; p.earned += amt;
-    notify(s, p.id, { kind: 'ability', text: 'LIGHT FINGERS', pp: amt, lines: [amt ? `You lift ${amt} Power Point${amt === 1 ? '' : 's'} from ${t.name}. They never felt a thing.` : `${t.name}'s pockets are empty. Embarrassing.`] });
+    notify(s, p.id, { kind: 'ability', text: 'LIGHT FINGERS', pp: amt, lines: [amt ? `You lift ${amt} Influence Point${amt === 1 ? '' : 's'} from ${t.name}. They never felt a thing.` : `${t.name}'s pockets are empty. Embarrassing.`] });
     if (amt) notify(s, t.id, { kind: 'penalty', text: 'PICKPOCKETED', pp: -amt, lines: ['Your pockets feel lighter. Someone in this room is not what they seem.'] });
   }
   return true;
@@ -307,18 +310,25 @@ export function waitingOn(s: GameState): Player[] {
   return s.players.filter((p) => !s.ready.includes(p.id) && !s.absent.includes(p.id));
 }
 
-/** Advance the phase when every present player is done. Returns true if the phase changed. */
-export function advance(s: GameState): boolean {
+/** Has the exploration clock run out? (`now` is the host's clock.) */
+export const timeUp = (s: GameState, now?: number) => s.phase.kind === 'explore' && s.deadline != null && now != null && now >= s.deadline;
+
+/**
+ * Advance the phase when every present player is done (or, while exploring,
+ * when the clock runs out). `now` is the host's clock; without it nothing is
+ * timed. Returns true if the phase changed.
+ */
+export function advance(s: GameState, now?: number): boolean {
   const ph = s.phase;
   if (ph.kind === 'lobby' || ph.kind === 'ending') return false;
-  if (waitingOn(s).length) return false;
+  if (!timeUp(s, now) && waitingOn(s).length) return false;
   if (s.players.every((p) => s.absent.includes(p.id))) return false;
   switch (ph.kind) {
-    case 'intro': enterExplore(s, 1); break;
+    case 'intro': enterExplore(s, 1, now); break;
     case 'explore': enterCouncil(s, ph.era); break;
     case 'council': resolveCouncil(s, ph.era); break;
     case 'verdict':
-      if (ph.era === 1) enterExplore(s, 2);
+      if (ph.era === 1) enterExplore(s, 2, now);
       else { s.phase = { kind: 'final' }; s.ready = []; }
       break;
     case 'final': resolveFinal(s); break;
@@ -326,9 +336,10 @@ export function advance(s: GameState): boolean {
   return true;
 }
 
-function enterExplore(s: GameState, e: 1 | 2) {
+function enterExplore(s: GameState, e: 1 | 2, now?: number) {
   s.phase = { kind: 'explore', era: e };
   s.ready = [];
+  s.deadline = now != null ? now + EXPLORE_MS : null;
   for (const p of s.players) {
     p.room = 'hall';
     p.chat.rewards = 0;
@@ -342,6 +353,7 @@ function enterExplore(s: GameState, e: 1 | 2) {
 function enterCouncil(s: GameState, e: 1 | 2) {
   s.phase = { kind: 'council', era: e };
   s.ready = [];
+  s.deadline = null;
   s.secret.votes = {};
   s.secret.leans = {};
   s.secret.talk = [];
@@ -422,7 +434,7 @@ export interface Collective { outcome: string; name: string; text: string; weigh
 
 /**
  * The shared outcome of the final decisions, weighted by what each delegate
- * brings: 1 + their remaining Power Points + 1 for each ally who chose the same.
+ * brings: 1 + their remaining Influence Points + 1 for each ally who chose the same.
  */
 export function collective(s: GameState): Collective {
   const sec = s.second ?? 'A1';

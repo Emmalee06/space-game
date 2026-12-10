@@ -2,7 +2,7 @@
  *   node scripts/mp-test.cjs solo    one delegate, offline
  *   node scripts/mp-test.cjs multi   three delegates over the local relay (npm run relay:local);
  *                                     one drops out mid-game and rejoins in a new tab
- * Needs the dev server: npx vite --port 5199   (SHOTS=<dir> saves screenshots)
+ * Needs the dev server: npx vite --port 5199   (SHOTS=<dir> saves screenshots, DEBUG=1 logs state)
  */
 const { chromium } = require('playwright');
 const URL = process.env.URL || 'http://localhost:5199/';
@@ -30,10 +30,13 @@ async function agent(p, name, o) {
   const crew = ['fluffy', 'zib', 'librarian', 'motherboard', 'barber', 'planet', 'kettle'];
   for (let i = 0; i < 2400; i++) {
     if (o.stop?.()) return null;
-    if (await p.$('.gift-reveal')) { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}-gift.png` }); await p.click('.gift-reveal').catch(() => {}); continue; }
+    if (process.env.DEBUG && i % 10 === 0) log(name, 'tick', i, !!(await p.$('.onboard-wrap')), !!(await p.$('.discovery')));
+    if (await p.$('.onboard-wrap')) { if (SHOTS && !o.oshot) { o.oshot = 1; await p.screenshot({ path: `${SHOTS}/${name}-howto.png` }); } await p.click('.ob-skip').catch(() => {}); await sleep(300); continue; }
+    if (await p.$('.discovery')) { if (SHOTS && !o.gshot) { o.gshot = 1; await p.screenshot({ path: `${SHOTS}/${name}-discovery.png` }); } await p.click('.discovery').catch(() => {}); await sleep(400); continue; }
     const v = await view(p);
     if (!v) { await sleep(300); continue; }
     const k = v.phase.kind;
+    if (process.env.DEBUG && i % 20 === 0) log(name, i, JSON.stringify({ ...v, phase: v.phase }), (await p.textContent('.console').catch(() => '') ?? '').slice(0, 80));
     if (k === 'ending') {
       if (await p.$('.panel.board')) { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}-ending.png` }); log(name, 'ENDING', v.result, 'earned', v.earned); return v; }
       await p.keyboard.press('Space'); await sleep(400); continue;
@@ -55,16 +58,23 @@ async function agent(p, name, o) {
       await p.click('.knob').catch(() => {}); await sleep(700); await p.click('.knob').catch(() => {}); log(name, `seated (era ${era}) pp=${v.pp}`); await sleep(800);
       continue;
     }
-    if (k === 'council' && !v.voted && (await p.$('.vote-panel'))) {
-      await p.click(`.vopt >> nth=${o.pick ?? 0}`).catch(() => {}); await sleep(200);
-      await p.click('.vpts .mini:has-text("ALL")').catch(() => {});
-      if (SHOTS && !o.cshot) { o.cshot = 1; await p.screenshot({ path: `${SHOTS}/${name}-council.png` }); }
-      await p.click('.vote-panel .btn.primary').catch(() => {}); log(name, 'voted'); await sleep(500); continue;
-    }
-    if (k === 'final' && !v.final && (await p.$('.vote-panel.final'))) {
-      await p.click(`.vopt >> nth=${o.fin ?? 0}`).catch(() => {}); await sleep(200);
-      await p.click('.vote-panel .btn.primary').catch(() => {}); log(name, 'final decision'); await sleep(500); continue;
-    }
+    // The Council's box: say it in words (the option's own name), Enter to read it, Enter again to cast.
+    const typed = async (nth, final) => {
+      const label = (await p.textContent(`.dp-opt >> nth=${nth} >> b`).catch(() => '')).trim().toLowerCase();
+      await p.fill('.dp-input', final ? `I choose to ${label}` : `we should ${label}`);
+      await p.press('.dp-input', 'Enter'); await sleep(400);
+      if (!final) await p.click('.dp-stake .mini:has-text("ALL")').catch(() => {});
+      const heard = (await p.textContent('.dp-hint').catch(() => '')) ?? '';
+      if (!heard.startsWith('Understood')) {
+        const dbg = await p.evaluate(() => ({ n: document.querySelectorAll('.decision').length, hints: [...document.querySelectorAll('.dp-hint')].map((h) => h.textContent), val: document.querySelector('.dp-input')?.value, dis: document.querySelector('.dp-input')?.disabled, act: document.activeElement?.className }));
+        log(name, 'NOT UNDERSTOOD:', label, '→', heard, JSON.stringify(dbg)); return;
+      }
+      if (SHOTS && !o[`c${final}`]) { o[`c${final}`] = 1; await p.screenshot({ path: `${SHOTS}/${name}-${final ? 'final' : 'council'}.png` }); }
+      await p.press('.dp-input', 'Enter');
+      log(name, final ? 'final decision' : 'voted', `"${label}"`); await sleep(500);
+    };
+    if (k === 'council' && !v.voted && (await p.$('.decision .dp-input:enabled'))) { await typed(o.pick ?? 0, false); continue; }
+    if (k === 'final' && !v.final && (await p.$('.decision.final .dp-input:enabled'))) { await typed(o.fin ?? 0, true); continue; }
     if (k === 'verdict' && SHOTS && !o[`v${v.phase.era}`] && (await p.$('.result-banner'))) { o[`v${v.phase.era}`] = 1; await p.screenshot({ path: `${SHOTS}/${name}-verdict${v.phase.era}.png` }); }
     if (!v.ready || k === 'verdict' || k === 'intro') await p.keyboard.press('Space');
     await sleep(350);
@@ -81,6 +91,7 @@ async function openPage(b) {
 
 async function boot(p, q = '') {
   await p.goto(URL + q);
+  if (process.env.DEBUG) log('boot');
   await p.click('.btn.start');
   await sleep(300);
 }
@@ -90,7 +101,7 @@ async function boot(p, q = '') {
   if (MODE === 'solo') {
     const p = await openPage(b);
     await boot(p);
-    await p.click('text=PLAY SOLO');
+    await p.click('text=Play solo');
     await p.click('.card >> nth=3');
     await sleep(300);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/solo-pick.png` });
@@ -102,15 +113,15 @@ async function boot(p, q = '') {
     const q = '?broker=ws://localhost:8899';
     const host = await openPage(b);
     await boot(host, q);
-    await host.click('text=CREATE A ROOM');
-    await host.waitForSelector('.big-code');
-    const code = (await host.textContent('.big-code')).trim();
+    await host.click('text=Create a room');
+    await host.waitForSelector('.lobby-code b');
+    const code = (await host.textContent('.lobby-code b')).trim();
     await host.click('.card >> nth=0');
     const guests = [];
     for (const [i, n] of [[1, 'bea'], [4, 'cy']]) {
       const g = await openPage(b);
       await g.goto(URL + q); await g.click('.btn.start'); await sleep(200);
-      await g.fill('.name-in', n); await g.fill('.code-in', code); await g.click('button:has-text("JOIN")');
+      await g.fill('.name-in', n); await g.fill('.code-in', code); await g.click('.join-wrap button');
       await g.waitForSelector('.card'); await sleep(800);
       await g.click(`.card >> nth=${i}`);
       guests.push(g);

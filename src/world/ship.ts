@@ -1,6 +1,7 @@
 import { W, H, type Ctx } from '../engine/paint';
 import { ditherPattern, type Scene } from '../engine/stage';
 import { drawWalker, roomArt, type RoomArt, type WalkerId } from './assets';
+import { drawGlint, drawSign, type Sign } from './signs';
 import LAYOUT from './layout.json';
 
 /**
@@ -13,7 +14,7 @@ import LAYOUT from './layout.json';
 
 export type Face = 'l' | 'r' | 'u' | 'd';
 export interface DoorDef { id: string; x: number; to: string; toDoor: string; kind: 'edge' | 'door' | 'grand' | 'lift'; label: string }
-export interface SpotDef { id: string; x: number; label: string; verb: string }
+export interface SpotDef { id: string; x: number; label: string; verb: string; /** Glimmers now and then (something to find). */ glint?: boolean; /** Floor-level (the glimmer sits low). */ low?: boolean }
 export interface AreaDef { name: string; deck: string; w: number; doors: DoorDef[]; spots: SpotDef[] }
 export const AREAS = LAYOUT.areas as unknown as Record<string, AreaDef>;
 export const FLOOR = LAYOUT.floor as [number, number];
@@ -75,6 +76,8 @@ export class ShipScene implements Scene {
   onRefused: ((why: string) => void) | null = null;
   /** The mood of the ship: alarms, darkness. */
   mood: 'calm' | 'alert' | 'dark' = 'calm';
+  /** Wayfinding signs in a hall (to the Council Chamber). */
+  signsOf: ((area: string) => Sign[]) | null = null;
   private keys = new Set<string>();
   private walkTo: { x: number; y: number } | null = null;
   private fade = 0;
@@ -99,8 +102,11 @@ export class ShipScene implements Scene {
       if (down && k.startsWith('Arrow') && !this.locked) e.preventDefault();
       if (down) this.walkTo = null;
     }
-    if (down && (k === 'KeyE' || k === 'Enter') && !this.locked && !e.repeat) { if (this.target) { e.preventDefault(); this.use(this.target); } }
+    if (down && k === 'KeyE' && !this.locked && !e.repeat) { if (this.target) { e.preventDefault(); this.use(this.target); } }
   }
+
+  /** Let go of every key (the chat box took the keyboard): nobody keeps walking on their own. */
+  releaseKeys() { this.keys.clear(); this.walkTo = null; this.me.moving = false; }
 
   /** Click/tap on the art: walk there (or to the thing clicked). */
   click(ax: number, ay: number) {
@@ -245,6 +251,7 @@ export class ShipScene implements Scene {
     g.imageSmoothingEnabled = false;
     g.drawImage(art.img.sky, -Math.round(cam * 0.15), 0);
     g.drawImage(art.img.room, -cam, 0);
+    for (const sg of this.signsOf?.(this.area) ?? []) { const sx = sg.x - cam; if (sx > -40 && sx < W + 40) drawSign(g, sx, 30, sg, t); }
     // people, back to front, each with a soft dithered shadow
     const here = [...this.actors.filter((a) => a.area === this.area), this.me].sort((a, b) => a.y - b.y);
     for (const a of here) {
@@ -264,25 +271,20 @@ export class ShipScene implements Scene {
     // mood
     if (this.mood === 'alert') { g.fillStyle = ditherPattern(g, 2 + Math.round((Math.sin(t * 4) + 1) * 1.5), '#842070'); g.fillRect(0, 0, W, H); }
     if (this.mood === 'dark') { g.fillStyle = ditherPattern(g, 6, '#020310'); g.fillRect(0, 0, W, H); }
-    // speech bubbles
-    for (const a of here) if (a.bubble && a.bubble.until > performance.now()) this.bubble(g, a, cam);
+    // something worth a closer look glimmers, briefly, every few seconds
+    for (const sp of this.spotsOf ? this.spotsOf(this.area) : []) {
+      if (!sp.glint) continue;
+      const h = [...sp.id].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
+      const period = 5.5 + (h % 30) / 10;
+      const k = ((t + (h % 97) / 13) % period) / 0.9;
+      if (k < 1) drawGlint(g, Math.round(sp.x - cam + ((h >> 3) % 11) - 5), sp.low ? 196 + ((h >> 5) % 6) : 132 + ((h >> 5) % 40), k);
+    }
     // the room fade
     if (this.fade > 0) {
       const k = Math.round(this.fade * 16);
       g.fillStyle = ditherPattern(g, k, '#05061a');
       g.fillRect(0, 0, W, H);
     }
-  }
-
-  private bubble(g: Ctx, a: Actor, cam: number) {
-    const text = a.bubble!.text.length > 46 ? a.bubble!.text.slice(0, 45) + '…' : a.bubble!.text;
-    g.font = '8px monospace';
-    const w = Math.min(180, g.measureText(text).width + 8);
-    const x = Math.round(Math.max(2, Math.min(W - w - 2, a.x - cam - w / 2))), y = Math.round(a.y - 76);
-    g.fillStyle = '#0c0824'; g.fillRect(x - 1, y - 1, w + 2, 13);
-    g.fillStyle = '#e4d2fa'; g.fillRect(x, y, w, 11);
-    g.fillStyle = '#0c0824'; g.fillText(text, x + 4, y + 8);
-    g.fillStyle = '#e4d2fa'; g.fillRect(Math.round(a.x - cam) - 1, y + 11, 3, 2);
   }
 
   /** Where an actor's head is on screen, in art pixels (for DOM name tags). */

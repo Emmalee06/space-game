@@ -41,9 +41,9 @@ export interface Player {
   id: string;
   name: string;
   char: CharId;
-  /** Spendable Power Points. */
+  /** Spendable Influence Points. */
   pp: number;
-  /** Lifetime Power Points earned (influence). Never goes down except for penalties. */
+  /** Lifetime Influence Points earned. Never goes down except for penalties. */
   earned: number;
   /** Last room the player reported (host uses it to check Nix's reach). */
   room: RoomId;
@@ -117,6 +117,8 @@ export interface GameState {
   ready: string[];
   /** Players the host stopped waiting for (disconnected for a while). */
   absent: string[];
+  /** Host clock (ms) when exploring ends and the Council convenes; null when untimed. */
+  deadline?: number | null;
   branch: Branch | null;
   second: Second | null;
   /** World flags: shared changes everyone sees (Zib freed, planet glowing…). */
@@ -157,3 +159,5 @@ export interface GameResult {
 }
 
 export const START_PP = 3;
+/** How long the delegates explore before the Council convenes. Councils themselves are untimed. */
+export const EXPLORE_MS = 120_000;

@@ -49,7 +49,7 @@ const EXPR: Record<Mood, Expr> = {
   alarm: { brow: 1, lid: 0, smile: -0.2, open: 0.5, wide: 1 },
 };
 
-export const MOOD_DEFAULT: Record<string, Mood> = { varga: 'neutral', oru: 'warm', halloran: 'stern', quill: 'warm', lumen: 'neutral', kite: 'neutral', sela: 'grave' };
+export const MOOD_DEFAULT: Record<string, Mood> = { varga: 'neutral', oru: 'warm', halloran: 'stern', quill: 'warm', lumen: 'neutral', kite: 'neutral', sela: 'grave', ilse: 'warm', tamsin: 'neutral' };
 
 export function moodOf(who: Speaker, text = ''): Mood {
   if (/(fire|broke apart|burns|gone|dying|seeds|blind|died|lost|nobody said)/i.test(text)) return 'grave';
@@ -664,6 +664,182 @@ function sela(g: Ctx, p: Pose) {
   if (p.talk) for (let k = 0; k < 3; k++) { g.save(); g.strokeStyle = 'rgba(255,180,228,0.6)'; g.lineWidth = 1; g.beginPath(); g.arc(100, 88, 8 + k * 5, 0.3, Math.PI - 0.3); g.stroke(); g.restore(); }
 }
 
+// --- NIX (Ilse): the Trickster -------------------------------------------------------
+// A silver bob with a fringe swept over one eye, a crooked smile, one brow up;
+// the long blue coat of the walking sprite, collar popped; a violet sash; an
+// ace tucked in the breast pocket and a gold coin at one ear.
+
+const NC = {
+  coat: '#1c4898', coatSh: '#142a7a', coatDp: '#0e155e', coatLt: '#206abc', coatRim: '#4a86d4',
+  inner: '#1c1042', innerLt: '#2e1a60', sash: '#8452b8', sashSh: '#62389c', sashLt: '#b37ad4',
+  skin: '#f1ddd2', skinSh: '#bc9eae', skinDp: '#866a8c', skinLt: '#fff2ea', lip: '#c07890', blush: '#e0a0b0',
+  hair: '#e4e6f6', hairSh: '#a6a6cc', hairDp: '#6c6896', hairLt: '#ffffff',
+  iris: '#48a056', irisHi: '#dcffd0', lash: '#1e1a34',
+  card: '#f4f0fa', cardSh: '#a6a6cc', cardInk: '#e04aae', coin: '#f6b468', coinLt: '#ffe0a0', coinSh: '#b8583e',
+};
+
+function nix(g: Ctx, p: Pose) {
+  const e = EXPR[p.mood ?? 'warm'];
+  const C = NC;
+  // the bob, behind the head: falls straight to the jaw
+  const back = smooth([[70, 44], [74, 22], [92, 10], [112, 10], [128, 22], [132, 46], [132, 92], [122, 96], [78, 96], [68, 92]], true, 0.45);
+  cel(g, back, { base: C.hairSh, shade: C.hairDp }, [-4, -3]);
+  // the coat: long, square shoulders, collar popped high
+  const coat = smooth([[60, 108], [36, 116], [26, 136], [22, 190], [16, 262], [184, 262], [178, 190], [174, 136], [164, 116], [140, 108], [100, 118]], true, 0.3);
+  cel(g, coat, { base: C.coat, shade: C.coatSh, deep: C.coatDp, light: C.coatLt }, [-10, -6], [3, 2]);
+  line(g, [[34, 122], [56, 112]], 1.2, C.coatRim);
+  for (const f of [1, -1]) line(g, [[100 - 66 * f, 150], [100 - 70 * f, 250]], 1.2, C.coatDp);
+  // the dark top underneath, a high neck
+  const inner = smooth([[80, 100], [120, 100], [126, 262], [74, 262]], true, 0.2);
+  cel(g, inner, { base: C.inner, light: C.innerLt }, [-4, -4], [1.6, 0]);
+  // lapels, wide and sharp
+  for (const f of [1, -1]) {
+    const lp = poly([[100 - 26 * f, 104], [100 - 14 * f, 106], [100 - 8 * f, 150], [100 - 20 * f, 206], [100 - 36 * f, 146]]);
+    cel(g, lp, { base: C.coatLt, shade: C.coat }, [-3 * f, -3]);
+    line(g, [[100 - 14 * f, 108], [100 - 9 * f, 150]], 0.9, C.coatRim);
+  }
+  // the sash at the waist
+  const sash = smooth([[54, 222], [146, 216], [150, 236], [52, 242]], true, 0.3);
+  cel(g, sash, { base: C.sash, shade: C.sashSh, light: C.sashLt }, [-3, -3], [1, 1.2]);
+  fill(g, poly([[112, 234], [122, 232], [126, 262], [114, 262]]), C.sashSh);
+  // an ace in the breast pocket, a corner showing
+  const card = poly([[124, 138], [138, 134], [142, 152], [128, 156]]);
+  cel(g, card, { base: C.card, shade: C.cardSh }, [-1.5, -1.5]);
+  fill(g, oval(133, 144, 2.2, 2.2), C.cardInk);
+  fill(g, poly([[118, 150], [146, 146], [148, 154], [120, 158]]), C.coatSh);
+  // the collar, popped against the jaw
+  for (const f of [1, -1]) {
+    const cl = smooth([[100 - 46 * f, 112], [100 - 34 * f, 82], [100 - 24 * f, 88], [100 - 24 * f, 124]], true, 0.5);
+    cel(g, cl, { base: C.coatLt, shade: C.coat, light: C.coatRim }, [-4 * f, -3]);
+  }
+  // neck
+  const neck = poly([[89, 76], [111, 76], [113, 102], [100, 106], [87, 102]]);
+  cel(g, neck, { base: C.skinSh, shade: C.skinDp }, [-4, -6]);
+  // the head, tipped a little: amused
+  g.save();
+  g.translate(100, 60); g.rotate(0.06); g.translate(-100, -60);
+  const face = smooth([[78, 46], [100, 30], [122, 46], [122, 66], [115, 83], [101, 93], [87, 84], [78, 66]], true, 0.5);
+  cel(g, face, { base: C.skin, shade: C.skinSh, deep: C.skinDp, light: C.skinLt }, [-6, -4], [2, 1.5]);
+  within(g, face, () => { fill(g, oval(112, 76, 6, 3), 'rgba(224,160,176,0.45)'); fill(g, oval(87, 76, 5, 2.6), 'rgba(224,160,176,0.3)'); });
+  // sly eyes: lids low, the left brow up, the right one down
+  const lid = p.blink ? 1 : Math.min(0.8, e.lid + 0.16 - e.wide * 0.3);
+  eye(g, 90, 62, 6, 3.2, { iris: C.iris, irisHi: C.irisHi, lid, skin: C.skinSh, lash: C.lash, tilt: -0.6 });
+  eye(g, 110, 62, 6, 3.2, { iris: C.iris, irisHi: C.irisHi, lid: Math.min(1, lid + 0.08), skin: C.skinSh, lash: C.lash, flip: true, tilt: -0.6 });
+  brow(g, 90, 52, 6.4, e.brow + 0.9, C.hairDp, false, 2);
+  brow(g, 110, 53, 6.4, e.brow - 0.5, C.hairDp, true, 2);
+  line(g, [[101, 64], [102, 73], [99, 75]], 1, C.skinSh);
+  // the crooked smile: one corner up
+  if (p.talk) mouth(g, 101, 84, 4.8, { ...e, smile: 0.4 }, true, { line: C.lip, inside: '#4a1e34', lip: C.blush });
+  else {
+    line(g, [[94, 85], [99, 86], [104, 85], [109, 81]], 1.5, C.lip);
+    line(g, [[108.5, 81.5], [110, 80]], 1.1, C.skinDp);
+  }
+  // the bob in front: a blunt line at the jaw, the fringe swept across one eye
+  for (const f of [1, -1]) {
+    const side = smooth([[100 - 24 * f, 40], [100 - 30 * f, 62], [100 - 31 * f, 90], [100 - 24 * f, 94], [100 - 22 * f, 70], [100 - 19 * f, 46]], true, 0.35);
+    cel(g, side, { base: C.hair, shade: C.hairSh }, [-3 * f, -2]);
+  }
+  const crown = smooth([[74, 50], [76, 28], [92, 16], [110, 16], [126, 28], [127, 50], [118, 40], [100, 36], [82, 40]], true, 0.5);
+  cel(g, crown, { base: C.hair, shade: C.hairSh, light: C.hairLt }, [-5, -4], [1.4, 2]);
+  const fringe = smooth([[80, 30], [108, 28], [126, 40], [124, 56], [116, 50], [110, 58], [104, 46], [94, 44], [86, 46], [78, 44]], true, 0.4);
+  cel(g, fringe, { base: C.hair, shade: C.hairSh, light: C.hairLt }, [-3, -3], [1, 1]);
+  for (const [a, b, c2] of [[[86, 30], [100, 34], [116, 46]], [[92, 26], [108, 30], [122, 42]], [[84, 36], [96, 38], [110, 52]]] as Pt[][]) line(g, [a, b, c2], 1, C.hairSh);
+  line(g, [[88, 22], [100, 18], [112, 20]], 1.2, C.hairLt);
+  // a gold coin at the ear
+  line(g, [[77, 70], [77, 76]], 0.8, C.coinSh);
+  cel(g, oval(77, 80, 3.2, 3.2), { base: C.coin, shade: C.coinSh, light: C.coinLt }, [-1, -1], [0.6, 0.6]);
+  g.restore();
+}
+
+// --- VERA (Tamsin): the Oracle --------------------------------------------------------
+// A long violet braid over one shoulder, round glasses, pale eyes that look a
+// little past you; a high-collared coat stitched with constellations; the
+// tablet in her hands lights her face from below.
+
+const TC = {
+  coat: '#62389c', coatSh: '#46287e', coatDp: '#2e1a60', coatLt: '#8452b8', stitch: '#caa9f3', star: '#ffe6f4',
+  inner: '#1c1042', skin: '#e8cfc4', skinSh: '#b08ea4', skinDp: '#7a5a82', skinLt: '#fbeae0', lip: '#b8788e',
+  hair: '#46287e', hairSh: '#2e1a60', hairDp: '#1c1042', hairLt: '#8452b8', hairHi: '#b37ad4',
+  iris: '#caa9f3', irisHi: '#ffffff', lash: '#1c1042', glass: '#c8caea', glint: '#dcfff6',
+  tab: '#0e155e', tabLt: '#2a3e9a', screen: '#55dcc6', screenHi: '#dcfff6', clip: '#ffe6f4',
+};
+
+function vera(g: Ctx, p: Pose) {
+  const e = EXPR[p.mood ?? 'neutral'];
+  const C = TC;
+  // hair behind the head, gathered back
+  const back = smooth([[72, 46], [74, 22], [92, 10], [112, 10], [128, 22], [130, 48], [126, 76], [114, 70], [86, 70], [74, 76]], true, 0.45);
+  cel(g, back, { base: C.hair, shade: C.hairDp }, [-4, -3]);
+  // the coat, high mandarin collar, narrow shoulders
+  const coat = smooth([[66, 108], [42, 116], [30, 138], [26, 192], [20, 262], [180, 262], [174, 192], [170, 138], [158, 116], [134, 108], [100, 112]], true, 0.32);
+  cel(g, coat, { base: C.coat, shade: C.coatSh, deep: C.coatDp, light: C.coatLt }, [-10, -6], [3, 2]);
+  line(g, [[100, 112], [100, 262]], 1.2, C.coatDp);
+  // stitched constellations across the chest
+  const stars: Pt[] = [[58, 140], [70, 152], [64, 170], [80, 176], [134, 142], [146, 156], [140, 172], [152, 184]];
+  line(g, stars.slice(0, 4), 0.7, C.stitch);
+  line(g, stars.slice(4), 0.7, C.stitch);
+  for (const [x, y] of stars) { fill(g, oval(x, y, 1.4, 1.4), C.star); }
+  // the collar
+  const collar = smooth([[82, 92], [118, 92], [122, 112], [100, 118], [78, 112]], true, 0.4);
+  cel(g, collar, { base: C.coatLt, shade: C.coatSh }, [-3, -3]);
+  line(g, [[84, 104], [100, 110], [116, 104]], 0.8, C.stitch);
+  // neck
+  const neck = poly([[90, 76], [110, 76], [112, 98], [88, 98]]);
+  cel(g, neck, { base: C.skinSh, shade: C.skinDp }, [-4, -6]);
+  // the face: soft oval, calm
+  const face = smooth([[79, 46], [100, 31], [121, 46], [121, 66], [113, 84], [100, 93], [87, 84], [79, 66]], true, 0.5);
+  cel(g, face, { base: C.skin, shade: C.skinSh, deep: C.skinDp, light: C.skinLt }, [-6, -4], [2, 1.5]);
+  // the tablet's light from below
+  within(g, face, () => { fill(g, oval(100, 98, 26, 14), 'rgba(85,220,198,0.22)'); });
+  const lid = p.blink ? 1 : Math.max(0.36, e.lid + 0.12 - e.wide * 0.3);
+  eye(g, 90, 62, 6, 3.3, { iris: C.iris, irisHi: C.irisHi, lid, skin: C.skinSh, lash: C.lash, tilt: -0.3, pupil: '#2e1a60', r: 3 });
+  eye(g, 110, 62, 6, 3.3, { iris: C.iris, irisHi: C.irisHi, lid, skin: C.skinSh, lash: C.lash, flip: true, tilt: -0.3, pupil: '#2e1a60', r: 3 });
+  brow(g, 90, 52, 6.2, e.brow + 0.25, C.hairSh, false, 1.8);
+  brow(g, 110, 52, 6.2, e.brow + 0.25, C.hairSh, true, 1.8);
+  line(g, [[101, 65], [101.5, 73], [99, 75]], 1, C.skinSh);
+  mouth(g, 100, 84, 4.4, { ...e, smile: e.smile * 0.4 + 0.08 }, !!p.talk, { line: C.lip, inside: '#3a1430', lip: '#d8a0b4' });
+  // round glasses
+  for (const x of [90, 110]) {
+    g.save(); g.strokeStyle = C.glass; g.lineWidth = 1.2; g.beginPath(); g.ellipse(x, 62, 8.4, 7.4, 0, 0, Math.PI * 2); g.stroke(); g.restore();
+    line(g, [[x - 4, 58], [x - 1, 55]], 0.9, C.glint);
+  }
+  line(g, [[98, 61], [100, 59.6], [102, 61]], 1, C.glass);
+  line(g, [[81.6, 61], [77, 59]], 1, C.glass);
+  line(g, [[118.4, 61], [123, 59]], 1, C.glass);
+  // hair: a middle part, soft curtains, a star clip
+  const crown = smooth([[76, 50], [77, 28], [92, 16], [108, 16], [124, 28], [125, 50], [116, 36], [100, 30], [84, 36]], true, 0.5);
+  cel(g, crown, { base: C.hair, shade: C.hairSh, light: C.hairLt }, [-5, -4], [1.4, 2]);
+  line(g, [[100, 18], [100, 31]], 1, C.hairDp);
+  for (const f of [1, -1]) {
+    const cur = smooth([[100 - 6 * f, 30], [100 - 22 * f, 36], [100 - 27 * f, 56], [100 - 25 * f, 72], [100 - 21 * f, 54], [100 - 14 * f, 38]], true, 0.4);
+    cel(g, cur, { base: C.hair, shade: C.hairSh, light: C.hairLt }, [-2 * f, -2], [0.8 * f, 0.8]);
+    line(g, [[100 - 10 * f, 32], [100 - 20 * f, 40], [100 - 24 * f, 56]], 0.8, C.hairHi);
+  }
+  fill(g, poly([[118, 30], [120, 26], [122, 30], [126, 31], [122, 33], [121, 37], [119, 33], [115, 32]]), C.clip);
+  // the braid, over her left shoulder and down the coat: a tight plait of slanted lobes
+  const r = rand(17);
+  for (let i = 0; i < 12; i++) {
+    const t = i / 11, x = 121 + t * 14 + Math.sin(t * 2.4) * 2, y = 86 + t * 116, w = 5.6 - t * 1.6;
+    const lobe = oval(x + (i % 2 ? 1.6 : -1.6), y, w, 6.4, i % 2 ? -0.55 : 0.55);
+    cel(g, lobe, { base: i % 2 ? C.hair : C.hairLt, shade: C.hairSh, deep: C.hairDp }, [-1.8, -1.8]);
+    line(g, [[x - w * 0.5, y - 2], [x + w * 0.4, y + 2.4 + r() * 0.6]], 0.7, C.hairHi);
+  }
+  fill(g, oval(135.5, 208, 3.4, 2.2), C.clip);
+  brush(g, [[136, 210], [134, 222], [131, 232]], 5, 1, C.hairLt);
+  // hands and the tablet at the bottom of the frame
+  const tab = poly([[64, 226], [136, 222], [140, 262], [60, 262]]);
+  cel(g, tab, { base: C.tab, light: C.tabLt }, [-2, -2], [1, 1]);
+  fill(g, poly([[69, 230], [131, 227], [134, 262], [66, 262]]), C.screen);
+  within(g, poly([[69, 230], [131, 227], [134, 262], [66, 262]]), () => {
+    for (let y = 233; y < 262; y += 5) line(g, [[72, y], [96 + r() * 30, y - 0.6]], 1, C.screenHi);
+    glow(g, 100, 244, 30, '#dcfff6', 0.35);
+  });
+  for (const f of [1, -1]) {
+    const hand = smooth([[100 - 44 * f, 232], [100 - 34 * f, 226], [100 - 28 * f, 236], [100 - 32 * f, 254], [100 - 44 * f, 256]], true, 0.5);
+    cel(g, hand, { base: C.skin, shade: C.skinSh, light: C.skinLt }, [-2 * f, -2], [0.8, 0.8]);
+  }
+}
+
 // --- registry ------------------------------------------------------------------------
 
 export interface Design { pal?: string[]; draw: (g: Ctx, p: Pose) => void; face: [number, number, number]; accent: string; translucent?: boolean; rim: string; outline: string }
@@ -676,6 +852,8 @@ export const DESIGNS: Record<string, Design> = {
   lumen: { draw: lumen, face: [100, 66, 46], accent: '#caa9f3', translucent: true, rim: '#ffffff', outline: '#2a2a7a' },
   kite: { pal: ['#7997e6', '#206abc', '#0e155e', '#caa9f3', '#e6ddff', '#2a3e9a', '#16205e', '#0b1038', '#0b0f2e', '#1c2a6e', '#24348a', '#3fe0d0', '#b4fff4', '#ff5fb4', '#5ee8f0', '#ffffff', '#12305a', '#1a4a6a'], draw: kite, face: [100, 108, 44], accent: '#3fe0d0', rim: '#b4fff4', outline: '#060a2a' },
   sela: { draw: sela, face: [100, 70, 38], accent: '#ff9ad8', translucent: true, rim: '#ffffff', outline: '#2a1e5e' },
+  ilse: { pal: Object.values(NC), draw: nix, face: [100, 62, 32], accent: '#a8f0a0', rim: '#9af2e0', outline: '#0a0a24' },
+  tamsin: { pal: Object.values(TC), draw: vera, face: [100, 62, 32], accent: '#b48ae6', rim: '#9af2e0', outline: '#120a24' },
 };
 
 const DEPTH = ['#0e155e', '#0a0f40', '#161a4e', '#22225a', '#2e2a66', '#3a3470', '#4a3e6e', '#5a4a72'];
