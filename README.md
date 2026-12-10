@@ -4,13 +4,14 @@
 
 > **2240. Thirteen living ships wait at the edge of human space. How should humanity respond?**
 
-You are one of five delegates woken aboard the council ship **Elysium**. Walk the ship, meet its very strange crew, earn **Power Points**, and spend them at the Council to decide how humanity answers: then live with that answer ten years later, and three hundred years after that.
+You are one of five delegates woken aboard the council ship **Elysium**. Walk the ship, meet its very strange crew, earn **Influence Points**, and spend them at the Council to decide how humanity answers: then live with that answer ten years later, and three hundred years after that.
 
 **Play:** https://space-game-swart-kappa.vercel.app
 
-- **Online, only real people play:** 1–5 delegates, room codes, no accounts, no AI seats. **Solo**, the other four delegates are played by AI: they explore, argue at the table, vote with their Power Points and make their own last decision.
-- **No timers.** Every step waits for the delegates present. Everyone sees who is still playing, voting or deciding.
-- **Drop out, come back.** A delegate who disconnects is waited for a little while, then the others carry on; **REJOIN** puts you back in your seat with your Power Points, items and notes.
+- **Online, only real people play:** 1–5 delegates, room codes, no accounts, no AI seats. **Solo**, the other four delegates are played by AI: they explore, argue at the table, vote with their Influence Points and make their own last decision.
+- **Two minutes aboard.** Each era you have two minutes to explore before the Council convenes (the clock is the host's, so everyone sees the same time). Take your seat early and you wait in the chamber for the others. Voting and deciding wait for everyone present.
+- **Say what you decide.** At the Council you type your decision in your own words; the game reads it, asks again if it is unclear, and only the Council box counts (chat never does).
+- **Drop out, come back.** A delegate who disconnects is waited for a little while, then the others carry on; **REJOIN** puts you back in your seat with your Influence Points, items and notes.
 
 ---
 
@@ -36,15 +37,15 @@ The two Councils decide the world. The 2550 decision is personal: every delegate
 
 | Step | What happens |
 | --- | --- |
-| **Aboard** | Walk the decks. Talk to the crew, help them, look closely at things: discoveries, favours and clever dialogue earn Power Points (PP). Your **hidden gift** wakes the first time you explore. **GO TO THE COUNCIL**, then **TAKE YOUR SEAT** when you're done. |
-| **Council** | Pick an option and commit as many PP as you like. Committed points are spent. The option with the most points wins. Ties go to the side with more delegates, then to the side whose delegates earned more PP in all, then to the Charter. Nobody sees a vote until every vote is in. |
+| **Aboard** | Two minutes on the clock. Walk the decks (the map in the corner shows the ship, signs point to the Council). Talk to the crew, help them, look closely at things that glimmer: discoveries, favours and clever dialogue earn Influence Points (IP). Your **hidden gift** wakes the first time you explore. Take your seat in the Council chamber when you're done, or be called there when time runs out. |
+| **Council** | Type what you decide ("let them dock", "we fight") and how much IP to stake (a number, or "all in"); press Enter, check how it was read, Enter again to confirm. Committed points are spent. The option with the most points wins. Ties go to the side with more delegates, then to the side whose delegates earned more IP in all, then to the Charter. Nobody sees a vote until every vote is in. |
 | **Verdict** | Every vote, the totals and any tiebreak, then what the choice did, and the jump in time. |
 | **2550** | The crisis, and a decision that is yours alone. |
 | **Endings** | What the Council became, your own ending, and every delegate's fate. Secret alliances are revealed. |
 
-**Talking** (**T**) is moderated by the host's rules: constructive talk earns a little PP; spam and insults cost PP and can mute you for a while. Whisper to one delegate from your notes (**Tab**), where you can also make and break **secret alliances** (forming one earns +1 once per era; allies who vote together and win earn more).
+**Talking** (**T** or **Enter**) opens the chat and its history. The last five messages show on screen and fade a few seconds after the latest. Chat is moderated by the host's rules: constructive talk earns a little IP; spam and insults cost IP and can mute you for a while. Whisper to one delegate from your notes (**Tab**), where you can also make and break **secret alliances** (forming one earns +1 once per era; allies who vote together and win earn more).
 
-**Controls:** **WASD** / arrows (Shift to hurry) or click to walk. **E** talks and uses things. **T** speaks aloud. **Tab** opens your notes.
+**Controls:** **WASD** / arrows (Shift to hurry) or click to walk. **E** talks and uses things. **T** or **Enter** speaks aloud. **Tab** opens your journal (your profile, discoveries and notes). A few short tips explain the rest the first time you play.
 
 ## The delegates
 
@@ -98,6 +99,8 @@ npx vercel deploy --prod
 
 Multiplayer needs no server of our own: players connect through public MQTT relays over secure WebSockets (see [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
 
+**Reading typed votes.** The game reads what delegates type with a matcher that runs in the browser. When it is unsure, it can ask Claude through the serverless function `api/interpret.ts`, which only works if the deployment has an `ANTHROPIC_API_KEY` environment variable (Vercel → Project → Settings → Environment Variables). Without the key everything still works: unclear answers are simply asked again. The endpoint has no login, so anyone who finds it can spend the key's credit: set a spending limit on the key, or leave the key out.
+
 ## The pixel art
 
 All game art lives in `public/assets/` as PNG sprite sheets and layered room images, with Aseprite-style JSON (frames, durations, tags) next to them. The editable sources are layered `.ase` files in `art/source/`, which open in Aseprite, LibreSprite or Pixelorama.
@@ -106,7 +109,9 @@ All game art lives in `public/assets/` as PNG sprite sheets and layered room ima
 | --- | --- | --- |
 | Rooms | 480–960 × 270, four layers each: `sky` (parallax 0.15), `room`, `light` (additive, flickers), `fore` (parallax 1.25) | `public/assets/rooms/<room>/` + `art/source/rooms/<room>.ase` |
 | Characters | 48×64 frames: idle (4 frames) and walk (8 frames) facing side, front and back | `public/assets/sprites/<who>.png/.json` + `art/source/sprites/<who>.ase` |
-| Title | layered space vista | `public/assets/title/` + `art/source/title.ase` |
+| Title | layered space vista: a planet's limb, its sun and the Elysium | `public/assets/title/` + `art/source/title.ase` |
+| Council chamber | 520 × 270, six layers: `sky` (Earth through the rose window), `back`, `shafts`, `table`, `light`, `fore`, plus `chamber.json` (seats, hologram) | `public/assets/rooms/chamber/` |
+| Arrival in orbit | 520 × 270: `sky`, `earth`, `station`, `light`, and `ships.png` (the fleet and pickets, three frames each) | `public/assets/scenes/orbit/` |
 
 Everything uses one palette built from Phlox `#CAA9F3`, Verbena `#B37AD4`, Periwinkle `#7997E6`, Atlantis `#206ABC` and Phthalo Blue `#0E155E`, with hue-shifted ramps, ordered dithering and a separate emissive light layer.
 
@@ -118,6 +123,8 @@ cd art
 python3 title.py
 python3 rooms.py
 python3 sprites.py
+python3 chamber.py
+python3 orbit.py
 ```
 
 To edit the art by hand, install one of these on your own computer and open the `.ase` files in `art/source/`:
@@ -131,18 +138,20 @@ Export the layers back to `public/assets/` with the same file names (rooms: one 
 
 ```
 art/        the pixel-art pipeline (Python): lib/ (palette, painter, .ase writer, room kit),
-            rooms.py, sprites.py, title.py, source/ (editable .ase files)
+            rooms.py, sprites.py, title.py, chamber.py, orbit.py, source/ (editable .ase files)
+api/        interpret.ts: optional serverless reader for typed Council decisions
 public/assets/  exported PNG + JSON used by the game
 src/
   game/     the rules: pure, deterministic, host-authoritative (no DOM)
             types, characters (delegates, gifts), story (councils, eras, endings), world (the crew's dialogue, hotspots, discoveries),
-            chat (moderation), game (phases, Power Points, tiebreaks, endings)
+            chat (moderation), game (phases, the exploration clock, Influence Points, tiebreaks, endings)
   net/      transport (MQTT / tabs / offline) and room (lobby, host referee, state sync, chat, player positions)
   world/    layout.json (rooms, doors, spots) · assets (loader, sprite drawing) · ship (walking, doors, NPCs)
-            cast (where the crew and hotspots stand aboard) · councilShot (the chamber in session) · title
-  art/      cinematic scenes (ink/contact.ts: the arrival, the cities, the frontier), portraits, emblems
+            cast (where the crew and hotspots stand aboard) · councilShot (the chamber in session) · orbit (the arrival) · signs · title
+  art/      cinematic scenes (ink/contact.ts: the cities and the frontier; ink/moods.ts: each outcome's light), portraits, emblems
   engine/   stage (canvas, scaling, transitions), paint (pixel primitives), audio (procedural WebAudio), tween, noise
-  ui/       app (title, lobby), hud (dialogue box, choices), gameView (the story loop)
+  ui/       app (title, lobby), hud (dialogue box, choices), gameView (the story loop), decide + interpret (typed votes),
+            councilPanel, chat, shipmap, journal, onboarding, fx (discoveries, speech bubbles)
 tests/      rules tests
 scripts/    local relay, solo and multiplayer end-to-end play-tests
 ```

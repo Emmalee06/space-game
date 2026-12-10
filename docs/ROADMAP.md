@@ -16,6 +16,14 @@
 - [x] The crew: Zib, Fluffy, Motherboard, the Mushroom Librarian, the Sad Little Planet, the Space Barber
 - [x] No AI seats, no timers, statuses, rejoin; personal 2550 decisions and endings
 
+## v0.7: readability, the clock and the chamber ✅
+- [x] Influence Points (renamed from Power Points); a readable font, a smaller dialogue box with larger text, sharp speech bubbles
+- [x] A two-minute exploration clock synced from the host; early arrivals wait seated in the chamber
+- [x] Typed Council decisions, read locally (and optionally by Claude via `api/interpret.ts`), with a second Enter to confirm
+- [x] Chat: five messages on screen that fade, T or Enter for the input and the history
+- [x] Ship map, signs to the Council, first-time tips, a journal, glimmering clues and discovery cards
+- [x] An illustrated Council chamber, a new home vista, an arrival in orbit, a distinct look for every outcome
+
 ## Next
 - [ ] Hand-edit the art in Aseprite/Pixelorama on a machine that has them (see the README)
 - [ ] Door leaves that slide open as sprites; more props to examine in each room

@@ -509,7 +509,8 @@ export function privateView(s: GameState, pid: string): PrivateView {
     allies: alliesOf(s, pid),
     offersIn: sec.offers.filter(([, b]) => b === pid).map(([a]) => a),
     offersOut: sec.offers.filter(([a]) => a === pid).map(([, b]) => b),
-    myVote: sec.votes[pid] ?? null,
+    // only while the Council sits: a vote from the last Council must never look like one cast in this one
+    myVote: s.phase.kind === 'council' ? sec.votes[pid] ?? null : null,
     myFinal: sec.finals[pid] ?? null,
     tally,
   };

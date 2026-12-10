@@ -145,6 +145,16 @@ describe('council voting', () => {
     expect(privateView(s, 'p0').tally).toBeNull();
   });
 
+  it('forgets your vote once the Council rises, so it never shows in the next one', () => {
+    const s = newGame(['juno', 'mimi']);
+    everyoneReady(s); everyoneReady(s);
+    act(s, 'p0', { type: 'vote', option: 'accept', points: 1 }, 0);
+    act(s, 'p1', { type: 'vote', option: 'accept', points: 1 }, 0);
+    advance(s);
+    expect(s.phase.kind).not.toBe('council');
+    expect(privateView(s, 'p0').myVote).toBeNull();
+  });
+
   it('rewards persuasion only when someone actually changes their vote', () => {
     const s = newGame(['juno', 'mimi', 'luna']);
     everyoneReady(s); everyoneReady(s);

@@ -18,8 +18,8 @@
 lobby → intro → explore(1) → council(1) → consequence(1) → explore(2) … consequence(4) → epilogue
 ```
 
-- `act(state, playerId, action, now)` applies one player's action: `ready`, `interact` (a hotspot or a line of dialogue: Power Points, items, flags), `room`, `lean`, `vote` (an option and the PP committed), `final` (the personal 2550 decision), `steal` (Nix), `ally` (secret alliances). `chat()` moderates what is said aloud.
-- `tick(state)` advances only when everyone is ready, seated or has voted. **There are no timers anywhere.**
+- `act(state, playerId, action, now)` applies one player's action: `ready`, `interact` (a hotspot or a line of dialogue: Influence Points, items, flags), `room`, `lean`, `vote` (an option and the IP committed), `final` (the personal 2550 decision), `steal` (Nix), `ally` (secret alliances). `chat()` moderates what is said aloud.
+- `tick(state, now)` advances when everyone is ready, seated or has voted. The one clock is exploration: entering `explore` sets `deadline = now + EXPLORE_MS` (two minutes, host time) and the Council convenes when it passes (`timeUp`), or sooner if everyone is seated. Votes and decisions never time out.
 - Online there are no AI seats: only the people in the room play. Absent players are waited for, then skipped until they rejoin. In solo play the empty seats are AI delegates (`src/game/ai.ts`), driven by the host one step per tick through the same actions.
 - **The story** (`story.ts`) is the decision tree: one entry per decision node (contact → rights | space → final1 | final3 | final4, and deliberately no decision for Outcome 2), the cinematic beats for each time jump and consequence, and every voiced line. `decisionAt(state, step)` says which node the council faces.
 - **Influence** (`game.ts`, `INF`) moves on votes, public stances (chat is parsed by `stanceOf`), pledges, sabotage and vouching. `standings()` adds the hidden parts at the end and picks the winner.

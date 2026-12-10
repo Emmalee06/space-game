@@ -144,9 +144,9 @@ export class DecisionPanel {
       (r.querySelector('.dp-tally') as HTMLElement).textContent = tally ? `⌘ ${tally[id] ?? 0} IP so far` : '';
       r.classList.toggle('chosen', mine?.option === id);
     }
+    this.ask.classList.toggle('hidden', !!mine);
+    this.done.classList.toggle('hidden', !mine);
     if (mine) {
-      this.ask.classList.add('hidden');
-      this.done.classList.remove('hidden');
       this.done.innerHTML = `<div class="dp-label">${s.final ? 'YOUR DECISION' : 'YOUR VOTE'}</div><div class="dp-chosen">${esc(this.label(mine.option))}${s.stake ? ` <span class="ip">${mine.points ?? 0} IP</span>` : ''}</div><div class="dim">${s.waiting()}</div>`;
       return;
     }

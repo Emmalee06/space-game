@@ -52,6 +52,21 @@ const REACH = 22;
 /** Floating sprites hover above their shadow. */
 const FLOAT: Record<string, number> = { lumen: -6, kite: -6, planet: -16, fluffy: -12 };
 
+/** What drifts in each room's air: dust in the lamplight, fireflies among the plants, sparks off the core. */
+const AIR: Record<string, { n: number; cols: string[]; rise: number; size: number }> = {
+  garden: { n: 26, cols: ['#d8f08a', '#a8f0a0', '#f6e6a0'], rise: -3, size: 2 },
+  engineering: { n: 30, cols: ['#7ff2e0', '#c8fff4', '#55dcc6'], rise: 9, size: 1 },
+};
+const DUST = { n: 34, cols: ['#e8dcff', '#ffe8c0', '#c9b8f0'], rise: 2, size: 1 };
+
+/** Motes for one room, seeded by its name so each room keeps its own. */
+function motes(area: string, w: number) {
+  let h = [...area].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 17);
+  const r = () => ((h = (h * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const air = AIR[area] ?? DUST;
+  return { air, list: Array.from({ length: Math.round((air.n * w) / 640) }, () => ({ x: r() * w, y: 40 + r() * 170, ph: r() * 6.28, sp: 0.5 + r(), c: air.cols[Math.floor(r() * air.cols.length)], near: r() > 0.8 })) };
+}
+
 export class ShipScene implements Scene {
   area = 'concourse';
   private art: RoomArt | null = null;
@@ -84,6 +99,7 @@ export class ShipScene implements Scene {
   private fadeDir = 0;
   private pending: (() => void) | null = null;
   private last = 0;
+  private air: { area: string; m: ReturnType<typeof motes> } | null = null;
 
   constructor(me: Omit<Actor, 'area' | 'x' | 'y' | 'face' | 'moving'>) {
     this.me = { ...me, area: this.area, x: 300, y: 222, face: 'd', moving: false };
@@ -265,6 +281,21 @@ export class ShipScene implements Scene {
     g.globalCompositeOperation = 'lighter';
     g.globalAlpha = 0.85 + Math.sin(t * 2.3) * 0.05 + (Math.sin(t * 17) > 0.97 ? -0.15 : 0);
     g.drawImage(art.img.light, -cam, 0);
+    // the air of the room: whole pixels drifting through the light
+    if (this.air?.area !== this.area) this.air = { area: this.area, m: motes(this.area, this.def.w) };
+    const { air, list } = this.air.m;
+    for (const m of list) {
+      const par = m.near ? 1.25 : 1, span = this.def.w * par;
+      const x = Math.round(((((m.x + Math.sin(t * 0.3 * m.sp + m.ph) * 14 - cam * par) % span) + span) % span));
+      const y = Math.round(40 + ((((m.y - 40 - t * air.rise * m.sp + Math.cos(t * 0.5 + m.ph) * 4) % 170) + 170) % 170));
+      if (x > W) continue;
+      const tw = Math.sin(t * (air === DUST ? 0.9 : 2.2) * m.sp + m.ph);
+      if (tw < -0.2) continue;
+      g.globalAlpha = 0.25 + 0.55 * tw;
+      g.fillStyle = m.c;
+      const sz = m.near ? air.size + 1 : air.size;
+      g.fillRect(x, y, sz, sz);
+    }
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     g.drawImage(art.img.fore, -Math.round(cam * 1.25), 0);
